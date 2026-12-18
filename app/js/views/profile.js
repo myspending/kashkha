@@ -1,0 +1,201 @@
+/* Kashkha · Profile: your style, theme, AI keys and limits, weather, deals, data, updates */
+import { $, esc, ic, ACT, toast, confirmSheet, plural, on } from '../util.js';
+import { S, saveSettings, exportAll, importAll, eraseAll, blobURL, delBlob, warmImages } from '../store.js';
+import { allLooks } from '../engine.js';
+import { COLORS } from '../palette.js';
+import { PROVIDERS, usage, test, timeOf, geminiModels, bestGemini, saveAI } from '../ai.js';
+import { pickFiles } from './add.js';
+import { download } from './look.js';
+import { resetToday } from './today.js';
+import { app, applyTheme, VERSION } from '../app.js';
+
+export const VIBES = ['Minimal', 'Smart casual', 'Classic', 'Streetwear', 'Sporty', 'Bold colour'];
+export const BRANDS = ['Zara', 'H&M', 'Bershka', 'Pull&Bear', 'Massimo Dutti', 'Stradivarius', 'Mango', 'LC Waikiki', 'DeFacto', 'Max', 'Splash', 'Centrepoint', 'Nike', 'Adidas', 'Uniqlo'];
+export const COUNTRIES = ['Egypt', 'Iraq', 'Bahrain', 'UAE', 'Saudi Arabia', 'Kuwait', 'Qatar', 'Jordan'];
+const P = { open: {}, testing: {}, testMsg: {} };
+
+const swatches = (sel, act) => `<div class="swatches">${COLORS.filter(c => c.key !== 'multi').map(c => `<button class="swc ${sel.includes(c.key) ? 'on' : ''}" style="background:${c.hex}" data-act="${act}" data-v="${c.key}" aria-label="${c.name}" title="${c.name}"></button>`).join('')}</div>`;
+const section = (title, inner, id = '') => `<div class="h3"${id ? ` id="${id}"` : ''}>${title}</div>${inner}`;
+
+function aiCard(p, i, n) {
+  const cfg = S.settings.ai[p], Pr = PROVIDERS[p], u = usage(p);
+  const pill = !cfg.key ? '<span class="pill off">Not set</span>'
+    : u.fullUntil ? `<span class="pill warn">Full until ${timeOf(u.fullUntil)}</span>`
+      : u.err && u.err !== 'full' ? '<span class="pill warn">Check key</span>'
+        : Pr.free && u.left === 0 ? '<span class="pill warn">Your daily limit</span>' : '<span class="pill ok">Ready</span>';
+  const pct = Pr.free ? Math.round(100 * u.left / u.limit) : 100;
+  const meter = Pr.free
+    ? `<div class="meter"><i class="${pct < 20 ? 'low' : pct < 50 ? 'mid' : ''}" style="width:${pct}%"></i></div><div class="meta"><span><b style="color:var(--text)">${u.left}</b> of ${u.limit} free requests left</span><span>${u.resetAt ? 'resets ' + timeOf(u.resetAt) : ''}</span></div>`
+    : `<div class="meta"><span>Paid per use · ${plural(u.used, 'request')} today</span><span>${u.total ? plural(u.total, 'request') + ' in all' : ''}</span></div>`;
+  const open = P.open[p];
+  const models = p === 'gemini' && S.cache.geminiModels && S.cache.geminiModels.length ? [...new Set([cfg.model, ...S.cache.geminiModels])] : [...new Set([cfg.model, ...Pr.models])];
+  return `<div class="ai-card" id="ai-${p}">
+    <div class="top"><span class="ai-logo" style="background:${Pr.color}">${Pr.letter}</span>
+      <div style="flex:1;min-width:0"><b style="font-size:15px">${Pr.name}</b> ${pill}<div class="sub-t" style="font-size:12px">${Pr.free ? 'Free' : 'Paid'} · ${esc(Pr.by)}${i === 0 ? ' · used first' : ''}</div></div>
+      <div class="order-btns"><button data-act="aiUp" data-p="${p}" ${i === 0 ? 'disabled style="opacity:.3"' : ''} aria-label="Move up">${ic('up', 15, 2.4)}</button><button data-act="aiDown" data-p="${p}" ${i === n - 1 ? 'disabled style="opacity:.3"' : ''} aria-label="Move down">${ic('down', 15, 2.4)}</button></div></div>
+    ${cfg.key ? meter : ''}
+    ${u.err && u.err !== 'full' && cfg.key ? `<p class="help" style="color:var(--warn)">${esc(u.err)}</p>` : ''}
+    ${open || !cfg.key ? `
+      <label class="field"><span>${p === 'github' ? 'Token' : 'API key'}</span><input class="inp" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" data-key="${p}" value="${esc(cfg.key)}" placeholder="${Pr.keyHint}"></label>
+      <div class="kv" style="margin-top:10px">
+        <label class="field" style="margin:0"><span>Model</span><select class="inp" data-model="${p}">${models.map(m => `<option ${m === cfg.model ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select></label>
+        ${Pr.free ? `<label class="field" style="margin:0"><span>Free per day</span><input class="inp" type="number" inputmode="numeric" min="1" max="5000" data-limit="${p}" value="${esc(cfg.limit)}"></label>` : '<span></span>'}
+      </div>
+      <p class="help">${esc(Pr.limitNote)}.</p>
+      <div class="acts" style="margin-top:10px"><button class="btn sm press" data-act="aiTest" data-p="${p}">${P.testing[p] ? '<span class="spin" style="width:16px;height:16px;border-width:2px;border-color:rgba(255,255,255,.3);border-top-color:currentColor"></span>Testing…' : 'Save and test'}</button>${cfg.key ? `<button class="btn sec sm" data-act="aiRemove" data-p="${p}">Remove</button>` : ''}</div>
+      ${P.testMsg[p] ? `<p class="help" style="color:${P.testMsg[p].ok ? 'var(--good)' : 'var(--warn)'};font-weight:600">${esc(P.testMsg[p].msg)}</p>` : ''}
+      <details style="margin-top:10px"><summary class="link" style="cursor:pointer">How to get ${Pr.free ? 'a free' : 'a'} ${p === 'github' ? 'token' : 'key'}</summary>${keyHelp(p)}</details>`
+    : `<div class="tlinks" style="justify-content:flex-start;margin-top:8px"><button data-act="aiOpen" data-p="${p}">${ic('key', 15, 2)}Key, model and limit</button></div>`}
+  </div>`;
+}
+function keyHelp(p) {
+  if (p === 'gemini') return `<ol class="help"><li>Open <a class="link" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> and sign in with Google.</li><li>Tap <b>Create API key</b>, then copy it.</li><li>Paste it above and tap Save and test.</li></ol><p class="help">No card needed. On the free plan Google may use what you send to improve its products. The real daily number is under Rate limits in AI Studio: put it in “Free per day”.</p>`;
+  if (p === 'github') return `<ol class="help"><li>Sign in at <a class="link" href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">github.com › Settings › Fine-grained tokens</a>.</li><li>Name it “Kashkha”, pick an expiry date.</li><li>Under <b>Permissions</b>, add <b>Models</b> and set it to <b>Read-only</b>. Nothing else.</li><li>Tap <b>Generate token</b>, copy it, paste it above.</li></ol><p class="help">Free with any GitHub account. If the test says it can’t reach GitHub from the app, keep Gemini first.</p>`;
+  return `<ol class="help"><li>Open <a class="link" href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">console.anthropic.com › API keys</a>.</li><li>Create a key and add some credit (you pay per use, a few cents a day at most here).</li><li>Paste it above.</li></ol><p class="help">A Claude.ai subscription (Pro) doesn’t include this: the API is billed separately.</p>`;
+}
+
+export function render(args = {}) {
+  const st = S.settings, s = st.style, a = st.ai;
+  const looksN = S.items.length ? allLooks().length : 0;
+  const samples = S.items.some(i => i.isSample);
+  return `<div class="hdr"><button class="back press" data-act="back" aria-label="Back">${ic('back', 20, 2.4)}</button></div>
+  <h1 class="ptitle" style="margin-top:16px">Profile</h1>
+  <div class="card" style="display:flex;align-items:center;gap:14px;margin-top:14px;padding:16px">
+    <span class="logo" style="width:56px;height:56px;border-radius:18px;font-size:30px">k</span>
+    <div style="flex:1;min-width:0"><input class="inp" data-name value="${esc(st.name)}" placeholder="Your name" maxlength="30" style="height:42px;background:var(--bg)">
+    <div class="sub-t" style="margin-top:6px">${plural(S.items.length, 'piece')} · ${plural(looksN, 'look')} · ${plural(S.history.length, 'day')} logged</div></div>
+  </div>
+
+  ${section('Your style', `<div class="card">
+    <div class="field" style="margin-top:0"><span>Style</span><div class="chips" style="margin:0;padding:0;flex-wrap:wrap">${VIBES.map(v => `<button class="chip sm ${s.vibes.includes(v) ? 'on' : ''}" data-act="vibe" data-v="${v}">${v}</button>`).join('')}</div></div>
+    <div class="field"><span>Colours you love</span>${swatches(s.likes, 'likeC')}</div>
+    <div class="field"><span>Colours you don’t wear</span>${swatches(s.avoid, 'avoidC')}</div>
+    <label class="field"><span>Anything else for your stylist</span><textarea class="inp" data-notes rows="2" maxlength="300" placeholder="e.g. No shorts outside the gym. I like slim fits.">${esc(s.notes)}</textarea></label>
+  </div>`)}
+
+  ${section('Appearance', `<div class="seg" style="margin-top:0">${[['auto', 'Automatic'], ['light', 'Light'], ['dark', 'Dark']].map(([k, n]) => `<button class="${st.theme === k ? 'on' : ''}" data-act="themeSet" data-v="${k}">${n}</button>`).join('')}</div><p class="help">Automatic follows your iPhone.</p>`)}
+
+  ${section('AI', `<p class="help" style="margin-top:0">Kashkha uses AI to name your clothes, pick the day’s look and chat. Your keys stay on this iPhone. They’re never in backups.</p>
+    <div class="group"><div class="row"><span class="ri">${ic('refresh', 18, 2)}</span><span class="rt"><b>Switch automatically</b><small>When one is out of free requests or can’t answer, use the next</small></span><button class="sw ${a.auto ? 'on' : ''}" data-act="aiAuto" role="switch" aria-checked="${a.auto}" aria-label="Switch automatically"></button></div></div>
+    ${a.order.map((p, i) => aiCard(p, i, a.order.length)).join('')}
+    <p class="help">The meters count Kashkha’s own requests. If Google or GitHub say the limit is reached sooner, the AI is marked full until it resets.</p>`, 'ai')}
+
+  ${section('Weather', `<div class="group"><button class="row press" data-act="weather"><span class="ri">${ic('sun', 18, 2)}</span><span class="rt"><b>${esc(st.weather.name)}</b><small>Used to choose warm or light pieces</small></span>${ic('chev', 18, 2, 'chev')}</button></div>`)}
+
+  ${section('Deals', `<div class="card">
+    <div class="field" style="margin-top:0"><span>Brands</span><div class="chips" style="margin:0;padding:0;flex-wrap:wrap">${BRANDS.map(b => `<button class="chip sm ${st.deals.brands.includes(b) ? 'on' : ''}" data-act="brand" data-v="${esc(b)}">${esc(b)}</button>`).join('')}</div></div>
+    <div class="field"><span>Countries</span><div class="chips" style="margin:0;padding:0;flex-wrap:wrap">${COUNTRIES.map(c => `<button class="chip sm ${st.deals.countries.includes(c) ? 'on' : ''}" data-act="country" data-v="${esc(c)}">${esc(c)}</button>`).join('')}</div></div>
+  </div>`, 'deals')}
+
+  ${section('Try-on photo', `<div class="group"><div class="row"><span class="ri" id="tryThumb" style="overflow:hidden;padding:0">${ic('person', 18, 2)}</span><span class="rt"><b>${st.tryon.photo ? 'Your photo is set' : 'No photo yet'}</b><small>A full-length photo for “On me”</small></span>
+    <button class="btn xs sec" data-act="profTryPhoto">${st.tryon.photo ? 'Change' : 'Add'}</button>${st.tryon.photo ? `<button class="btn xs sec" data-act="profTryRemove" style="margin-left:6px">Remove</button>` : ''}</div></div>`)}
+
+  ${section('Your data', `<div class="group">
+    <button class="row press" data-act="backup"><span class="ri">${ic('download', 18, 2)}</span><span class="rt"><b>Back up</b><small>Save a file with your clothes, photos and looks</small></span>${ic('chev', 18, 2, 'chev')}</button>
+    <button class="row press" data-act="restore"><span class="ri">${ic('upload', 18, 2)}</span><span class="rt"><b>Restore from a backup</b><small>Replaces what’s on this iPhone</small></span>${ic('chev', 18, 2, 'chev')}</button>
+    <button class="row press" data-act="${samples ? 'removeSamples' : 'loadSamples'}"><span class="ri">${ic('closet', 18, 2)}</span><span class="rt"><b>${samples ? 'Remove the sample clothes' : 'Add the sample closet'}</b><small>${samples ? 'Your own clothes stay' : '17 example pieces to try the app'}</small></span>${ic('chev', 18, 2, 'chev')}</button>
+    <button class="row press" data-act="eraseAll"><span class="ri" style="color:#D93A3F">${ic('trash', 18, 2)}</span><span class="rt"><b style="color:#D93A3F">Erase everything</b><small>Clothes, looks, chat, keys and settings</small></span></button>
+  </div>`)}
+
+  ${section('App', `<div class="group">
+    <div class="row"><span class="ri">${ic('info', 18, 2)}</span><span class="rt"><b>Version</b></span><span class="rv">${VERSION}</span></div>
+    <button class="row press" data-act="checkUpdate"><span class="ri">${ic('refresh', 18, 2)}</span><span class="rt"><b>Check for updates</b></span>${ic('chev', 18, 2, 'chev')}</button>
+  </div>
+  <p class="help" style="text-align:center;margin-top:18px">Kashkha keeps everything on this iPhone.</p>`)}`;
+}
+export async function mount(el, args = {}) {
+  const st = S.settings;
+  const nm = $('[data-name]', el);
+  nm.addEventListener('input', () => { st.name = nm.value.trim(); saveSettings(); });
+  const notes = $('[data-notes]', el);
+  notes.addEventListener('input', () => { st.style.notes = notes.value; saveSettings(); });
+  el.addEventListener('change', e => {
+    const t = e.target;
+    if (t.dataset.model) { st.ai[t.dataset.model].model = t.value; saveAI(); }
+    if (t.dataset.limit) { st.ai[t.dataset.limit].limit = Math.max(1, Math.min(5000, parseInt(t.value, 10) || 1)); saveAI(); app.render({ same: true }); }
+  });
+  el.addEventListener('input', e => { const t = e.target; if (t.dataset.key) { st.ai[t.dataset.key].key = t.value.trim(); P.testMsg[t.dataset.key] = null; saveSettings(); } });
+  if (st.tryon.photo) { const u = await blobURL(st.tryon.photo); const th = $('#tryThumb', el); if (u && th) th.innerHTML = `<img src="${u}" alt="" style="width:100%;height:100%;object-fit:cover">`; }
+  if (args.to) { const a = $('#' + args.to, el); args.to = ''; if (a) setTimeout(() => window.scrollTo({ top: a.getBoundingClientRect().top + window.scrollY - 20, behavior: 'smooth' }), 80); }
+}
+on('usage', () => { if (app.ui.sub === 'profile' && !document.activeElement.matches('input,textarea,select')) app.render({ same: true }); });
+
+const toggle = (arr, v) => arr.includes(v) ? arr.filter(x => x !== v) : [...arr, v];
+ACT.vibe = el => { S.settings.style.vibes = toggle(S.settings.style.vibes, el.dataset.v); saveSettings(); resetToday(); app.render({ same: true }); };
+ACT.likeC = el => { const s = S.settings.style; s.likes = toggle(s.likes, el.dataset.v); s.avoid = s.avoid.filter(x => x !== el.dataset.v); saveSettings(); resetToday(); app.render({ same: true }); };
+ACT.avoidC = el => { const s = S.settings.style; s.avoid = toggle(s.avoid, el.dataset.v); s.likes = s.likes.filter(x => x !== el.dataset.v); saveSettings(); resetToday(); app.render({ same: true }); };
+ACT.themeSet = el => { S.settings.theme = el.dataset.v; saveSettings(); applyTheme(); app.render({ same: true }); };
+ACT.aiAuto = () => { S.settings.ai.auto = !S.settings.ai.auto; saveAI(); app.render({ same: true }); };
+ACT.aiOpen = el => { P.open[el.dataset.p] = true; app.render({ same: true }); };
+const move = (p, d) => { const o = S.settings.ai.order, i = o.indexOf(p), j = i + d; if (j < 0 || j >= o.length) return; [o[i], o[j]] = [o[j], o[i]]; saveAI(); app.render({ same: true }); };
+ACT.aiUp = el => move(el.dataset.p, -1);
+ACT.aiDown = el => move(el.dataset.p, 1);
+ACT.aiTest = async el => {
+  const p = el.dataset.p, cfg = S.settings.ai[p];
+  const inp = document.querySelector(`[data-key="${p}"]`);
+  if (inp) cfg.key = inp.value.trim();
+  saveSettings(true);
+  if (!cfg.key) { P.testMsg[p] = { ok: false, msg: 'Paste a key first.' }; app.render({ same: true }); return; }
+  P.testing[p] = true; P.testMsg[p] = null;
+  app.render({ same: true });
+  if (p === 'gemini') {
+    // which models this key can use (listing them doesn't use up free requests)
+    try {
+      S.cache.geminiModels = await geminiModels();
+      const best = bestGemini(S.cache.geminiModels, cfg.model);
+      if (best !== cfg.model) { cfg.model = best; saveSettings(true); }
+    } catch (e) { /* the test below says what's wrong */ }
+  }
+  const r = await test(p);
+  P.testing[p] = false; P.testMsg[p] = r;
+  if (r.ok) P.open[p] = false;
+  app.render({ same: true });
+  toast(r.ok ? `${PROVIDERS[p].name} is connected` : `${PROVIDERS[p].name}: ${r.msg}`);
+};
+ACT.aiRemove = async el => {
+  const p = el.dataset.p;
+  if (!await confirmSheet(`Remove the ${PROVIDERS[p].name} key?`, 'You can paste it again any time.', 'Remove', true)) return;
+  S.settings.ai[p].key = ''; P.testMsg[p] = null; P.open[p] = false;
+  saveAI(); app.render({ same: true });
+};
+ACT.brand = el => { const d = S.settings.deals; d.brands = toggle(d.brands, el.dataset.v); saveSettings(); app.render({ same: true }); };
+ACT.country = el => { const d = S.settings.deals; d.countries = toggle(d.countries, el.dataset.v); saveSettings(); app.render({ same: true }); };
+ACT.profTryPhoto = async () => {
+  const { loadImage, toCanvas, fit, toBlob } = await import('../images.js');
+  const { putBlob } = await import('../store.js');
+  const files = await pickFiles(false);
+  if (!files.length) return;
+  const old = S.settings.tryon.photo;
+  S.settings.tryon.photo = await putBlob(await toBlob(fit(toCanvas(await loadImage(files[0]), 1600), 1600), 'image/jpeg', .9));
+  saveSettings(true);
+  if (old) await delBlob(old);
+  app.render({ same: true });
+};
+ACT.profTryRemove = async () => { const old = S.settings.tryon.photo; S.settings.tryon.photo = ''; saveSettings(true); await delBlob(old); app.render({ same: true }); };
+ACT.backup = async () => {
+  const text = await exportAll();
+  const blob = new Blob([text], { type: 'application/json' });
+  const name = `Kashkha backup ${new Date().toISOString().slice(0, 10)}.json`;
+  const file = new File([blob], name, { type: 'application/json' });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file] }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+  download(blob, name);
+};
+ACT.restore = async () => {
+  const files = await pickFiles(false, 'application/json,.json');
+  if (!files.length) return;
+  if (!await confirmSheet('Restore this backup?', 'What’s on this iPhone now is replaced by the backup. Your AI keys stay.', 'Restore', true)) return;
+  try {
+    const n = await importAll(await files[0].text());
+    await warmImages();
+    resetToday(); applyTheme();
+    app.render({ same: true });
+    toast(`Restored ${plural(n, 'piece')}`);
+  } catch (e) { toast(e.message || 'Couldn’t read that file'); }
+};
+ACT.eraseAll = async () => {
+  if (!await confirmSheet('Erase everything?', 'All clothes, photos, looks, chat, AI keys and settings are deleted from this iPhone. This can’t be undone.', 'Erase', true)) return;
+  await eraseAll();
+  resetToday(); applyTheme();
+  app.back();
+  toast('Everything was erased');
+};

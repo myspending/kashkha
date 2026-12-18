@@ -1,0 +1,23 @@
+import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from harness import *
+srv = start()
+def tap(page, sel, wait=500):
+    loc = page.locator(sel); (loc.last if sel.startswith('.sheet') else loc.first).click(); page.wait_for_timeout(wait)
+def hide_toast(page): page.evaluate("document.querySelector('#toast').classList.remove('in')")
+with sync_playwright() as p:
+    br, ctx, page, errs = open_page(p, dark=True)
+    page.goto('http://127.0.0.1:8765/'); page.wait_for_timeout(1000)
+    shot(page, 'd-01-onboarding')
+    tap(page, 'text=Try it with a sample closet', 1500); hide_toast(page)
+    shot(page, 'd-02-today')
+    tap(page, '.tile[data-slot="top"]', 900); shot(page, 'd-03-item'); page.keyboard.press('Escape'); page.wait_for_timeout(400)
+    tap(page, '[data-tab="closet"]', 1500); shot(page, 'd-04-closet')
+    tap(page, '[data-tab="looks"]', 1000); shot(page, 'd-05-looks')
+    tap(page, '.lk', 900); shot(page, 'd-06-look'); page.keyboard.press('Escape'); page.wait_for_timeout(400)
+    tap(page, '[data-tab="stylist"]', 800); tap(page, '.qchips [data-t="More formal"]', 1200); shot(page, 'd-07-stylist')
+    tap(page, '[data-act="add"]', 700); shot(page, 'd-08-add'); page.keyboard.press('Escape'); page.wait_for_timeout(400)
+    tap(page, '[data-tab="closet"]', 800); tap(page, '#gapBanner', 1500); shot(page, 'd-09-shop')
+    tap(page, '[data-act="back"]', 500); tap(page, '[data-act="profile"]', 900); shot(page, 'd-10-profile')
+    print('\n'.join(errs) or 'no errors')
+    br.close()
+srv.shutdown()
