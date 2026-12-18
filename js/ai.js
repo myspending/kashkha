@@ -1,0 +1,335 @@
+/* Kashkha · AI: Gemini, GitHub Models and Claude. Keys stay on this phone.
+ * When one is full for the day (or can't be reached), the next one in your order is used. */
+import { S, saveUsage, saveSettings } from './store.js';
+import { emit } from './util.js';
+import { COLORS } from './palette.js';
+import { TYPES, PATTERNS } from './engine.js';
+
+export const PROVIDERS = {
+  gemini: {
+    name: 'Gemini', by: 'Google', color: 'linear-gradient(135deg,#4285F4,#9B72CB 55%,#D96570)', letter: 'G',
+    free: true, vision: true, search: true, keyHint: 'AIza…', keyUrl: 'https://aistudio.google.com/apikey',
+    models: ['gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-2.5-flash', 'gemini-2.5-flash-lite'],
+    limitNote: 'Free daily requests (see AI Studio › Rate limits)', resets: 'pacific',
+  },
+  github: {
+    name: 'GitHub Models', by: 'GitHub', color: 'linear-gradient(135deg,#24292F,#57606A)', letter: 'GH',
+    free: true, vision: true, search: false, keyHint: 'github_pat_…', keyUrl: 'https://github.com/settings/personal-access-tokens/new',
+    models: ['openai/gpt-4.1-mini', 'openai/gpt-4.1', 'openai/gpt-4o-mini', 'openai/gpt-4o'],
+    limitNote: '150 a day for mini models, 50 for the big ones (free GitHub account)', resets: 'rolling',
+  },
+  claude: {
+    name: 'Claude', by: 'Anthropic', color: 'linear-gradient(135deg,#D97757,#B4552F)', letter: 'C',
+    free: false, vision: true, search: true, keyHint: 'sk-ant-…', keyUrl: 'https://console.anthropic.com/settings/keys',
+    models: ['claude-haiku-5-5', 'claude-sonnet-5-5'],
+    limitNote: 'Paid per use from your Anthropic credit', resets: 'none',
+  },
+};
+
+/* ---------- usage meter ---------- */
+const ptDay = (t = Date.now()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(t));
+const localDay = (t = Date.now()) => new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(t));
+function ptOffsetHours(t = Date.now()) {
+  try {
+    const s = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', timeZoneName: 'shortOffset' }).formatToParts(new Date(t)).find(p => p.type === 'timeZoneName').value;
+    const m = /GMT([+-]\d+)/.exec(s);
+    return m ? +m[1] : -8;
+  } catch (e) { return -8; }
+}
+export function nextPacificMidnight(t = Date.now()) {
+  const [y, m, d] = ptDay(t).split('-').map(Number);
+  const off = ptOffsetHours(t);
+  return Date.UTC(y, m - 1, d + 1, 0, 0) - off * 3600e3;
+}
+function u(p) {
+  const x = S.usage[p] || (S.usage[p] = { day: '', n: 0, log: [], fullUntil: 0, err: '', total: 0 });
+  if (!x.log) x.log = [];
+  const now = Date.now();
+  if (PROVIDERS[p].resets === 'pacific') { const d = ptDay(now); if (x.day !== d) { x.day = d; x.n = 0; } }
+  else if (PROVIDERS[p].resets === 'rolling') { x.log = x.log.filter(t => now - t < 864e5); x.n = x.log.length; }
+  else { const d = localDay(now); if (x.day !== d) { x.day = d; x.n = 0; } }
+  if (x.fullUntil && x.fullUntil < now) { x.fullUntil = 0; if (x.err === 'full') x.err = ''; }
+  return x;
+}
+export function usage(p) {
+  const x = u(p), cfg = S.settings.ai[p], P = PROVIDERS[p];
+  const limit = P.free ? Math.max(1, +cfg.limit || (p === 'gemini' ? 20 : 150)) : 0;
+  const left = P.free ? Math.max(0, limit - x.n) : null;
+  let resetAt = 0;
+  if (P.resets === 'pacific') resetAt = nextPacificMidnight();
+  else if (P.resets === 'rolling' && x.log.length) resetAt = Math.min(...x.log) + 864e5;
+  return { used: x.n, limit, left, full: !!x.fullUntil || (P.free && left === 0), fullUntil: x.fullUntil, resetAt, err: x.err, total: x.total || 0, ready: !!cfg.key };
+}
+export const timeOf = t => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+function count(p) {
+  const x = u(p);
+  x.n++; x.total = (x.total || 0) + 1;
+  if (PROVIDERS[p].resets === 'rolling') x.log.push(Date.now());
+  x.err = ''; x.lastOk = Date.now();
+  saveUsage(); emit('usage');
+}
+function markFull(p, until) {
+  const x = u(p);
+  x.fullUntil = until || (PROVIDERS[p].resets === 'pacific' ? nextPacificMidnight() : Date.now() + 3600e3);
+  x.err = 'full';
+  saveUsage(); emit('usage');
+}
+function markErr(p, msg) { const x = u(p); x.err = msg; saveUsage(); emit('usage'); }
+
+/* which AIs can do this job, in your order */
+export function chain(need = {}) {
+  const a = S.settings.ai;
+  const list = a.order.filter(p => PROVIDERS[p] && a[p].key && (!need.search || PROVIDERS[p].search) && (!need.vision || PROVIDERS[p].vision));
+  return a.auto ? list : list.slice(0, 1);
+}
+export const anyAI = need => chain(need).length > 0;
+export function activeAI(need) {
+  for (const p of chain(need)) { const s = usage(p); if (!s.full) return p; }
+  return null;
+}
+
+/* ---------- calling the AIs ---------- */
+class AIError extends Error { constructor(kind, msg, retryAt) { super(msg); this.kind = kind; this.retryAt = retryAt; } }
+const withTimeout = (ms, fn) => { const c = new AbortController(); const t = setTimeout(() => c.abort(), ms); return fn(c.signal).finally(() => clearTimeout(t)); };
+async function http(url, init, ms = 60000) {
+  let r;
+  try { r = await withTimeout(ms, signal => fetch(url, { ...init, signal })); }
+  catch (e) { throw new AIError(e.name === 'AbortError' ? 'timeout' : 'network', e.name === 'AbortError' ? 'Took too long to answer.' : 'Can’t reach it from the app.'); }
+  let body = null, text = '';
+  try { text = await r.text(); body = JSON.parse(text); } catch (e) { body = null; }
+  if (!r.ok) {
+    const msg = (body && (body.error && (body.error.message || body.error.code) || body.message)) || text.slice(0, 200) || ('HTTP ' + r.status);
+    const ra = +(r.headers.get('retry-after') || 0);
+    if (r.status === 429) throw new AIError('limit', 'Free limit reached.', ra ? Date.now() + ra * 1000 : 0);
+    if (r.status === 401 || r.status === 403 || /api key|API_KEY|unauthori|invalid.*key|permission/i.test(msg)) throw new AIError('auth', 'Key not accepted. Check it in AI settings.');
+    if (/credit balance|billing|quota/i.test(msg) && r.status === 400) throw new AIError('limit', 'No credit or quota left.');
+    if (r.status === 404) throw new AIError('model', 'This model is not available. Pick another in AI settings.');
+    if (r.status >= 500) throw new AIError('busy', 'Busy right now. Trying the next one.');
+    throw new AIError('bad', String(msg).slice(0, 220));
+  }
+  return body;
+}
+
+async function gemini(req) {
+  const cfg = S.settings.ai.gemini;
+  const contents = req.messages.map(m => ({
+    role: m.role === 'assistant' ? 'model' : 'user',
+    parts: [...(m.images || []).map(i => ({ inline_data: { mime_type: i.mime || 'image/jpeg', data: i.b64 } })), { text: m.text || ' ' }],
+  }));
+  const body = { contents, generationConfig: { temperature: req.temperature ?? .7 } };
+  if (req.system) body.systemInstruction = { parts: [{ text: req.system }] };
+  if (req.search) body.tools = [{ google_search: {} }];
+  else if (req.json) body.generationConfig.responseMimeType = 'application/json';
+  const j = await http(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cfg.model || 'gemini-flash-latest')}:generateContent`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': cfg.key.trim() }, body: JSON.stringify(body),
+  }, req.timeout);
+  const cand = j && j.candidates && j.candidates[0];
+  if (!cand) throw new AIError('bad', (j && j.promptFeedback && j.promptFeedback.blockReason) ? 'Gemini would not answer this.' : 'Empty answer.');
+  const text = ((cand.content && cand.content.parts) || []).filter(p => !p.thought && p.text).map(p => p.text).join('');
+  const sources = ((cand.groundingMetadata && cand.groundingMetadata.groundingChunks) || []).map(c => c.web).filter(Boolean).map(w => ({ url: w.uri, title: w.title }));
+  if (!text) throw new AIError('bad', cand.finishReason === 'SAFETY' ? 'Gemini would not answer this.' : 'Empty answer.');
+  return { text, sources };
+}
+async function github(req) {
+  const cfg = S.settings.ai.github;
+  const messages = [];
+  if (req.system) messages.push({ role: 'system', content: req.system });
+  for (const m of req.messages) {
+    if (m.images && m.images.length) messages.push({ role: m.role, content: [{ type: 'text', text: m.text || ' ' }, ...m.images.map(i => ({ type: 'image_url', image_url: { url: `data:${i.mime || 'image/jpeg'};base64,${i.b64}`, detail: 'low' } }))] });
+    else messages.push({ role: m.role, content: m.text || ' ' });
+  }
+  const body = { model: cfg.model || 'openai/gpt-4.1-mini', messages, temperature: req.temperature ?? .7, max_tokens: req.maxTokens || 1800 };
+  if (req.json) body.response_format = { type: 'json_object' };
+  const j = await http('https://models.github.ai/inference/chat/completions', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + cfg.key.trim() }, body: JSON.stringify(body),
+  }, req.timeout);
+  const text = j && j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content;
+  if (!text) throw new AIError('bad', 'Empty answer.');
+  return { text, sources: [] };
+}
+async function claude(req) {
+  const cfg = S.settings.ai.claude;
+  const messages = req.messages.map(m => ({
+    role: m.role === 'assistant' ? 'assistant' : 'user',
+    content: [...(m.images || []).map(i => ({ type: 'image', source: { type: 'base64', media_type: i.mime || 'image/jpeg', data: i.b64 } })), { type: 'text', text: m.text || ' ' }],
+  }));
+  const body = { model: cfg.model || 'claude-haiku-5-5', max_tokens: req.maxTokens || 2000, messages, temperature: req.temperature ?? .7 };
+  if (req.system) body.system = req.system + (req.json ? '\nAnswer with JSON only, no other text.' : '');
+  if (req.search) { body.tools = [{ type: 'web_search_20250305', name: 'web_search', max_uses: 5 }]; delete body.temperature; }
+  const j = await http('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-api-key': cfg.key.trim(), 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
+    body: JSON.stringify(body),
+  }, req.search ? 120000 : req.timeout);
+  const blocks = (j && j.content) || [];
+  const text = blocks.filter(b => b.type === 'text').map(b => b.text).join('');
+  const sources = [];
+  for (const b of blocks) for (const c of (b.citations || [])) if (c.url && !sources.some(s => s.url === c.url)) sources.push({ url: c.url, title: c.title || c.url });
+  if (!text) throw new AIError('bad', 'Empty answer.');
+  return { text, sources };
+}
+const CALL = { gemini, github, claude };
+
+/* ask the first AI that can answer; switch when one is full or unreachable */
+export async function ask(req) {
+  const list = chain({ vision: req.messages.some(m => m.images && m.images.length), search: req.search });
+  if (!list.length) throw new AIError('none', req.search ? 'Searching the web needs Gemini or Claude. Add a key in AI settings.' : 'Connect a free AI first (Profile › AI).');
+  const fails = [];
+  // AIs with requests left first; one that only reached the limit you set (not the real one) is still tried last
+  const order = [...list.filter(p => !usage(p).full), ...list.filter(p => usage(p).full && !usage(p).fullUntil)];
+  for (const p of list) if (usage(p).fullUntil) fails.push(`${PROVIDERS[p].name}: free limit used up until ${timeOf(usage(p).fullUntil)}`);
+  for (const p of order) {
+    try {
+      const res = await CALL[p](req);
+      count(p);
+      if (req.json) {
+        const data = parseJSON(res.text);
+        if (data === undefined) throw new AIError('bad', 'The answer was not in the right shape.');
+        return { data, text: res.text, sources: res.sources, by: p };
+      }
+      return { text: res.text, sources: res.sources, by: p };
+    } catch (e) {
+      const err = e instanceof AIError ? e : new AIError('bad', e.message || String(e));
+      if (err.kind === 'limit') markFull(p, err.retryAt && PROVIDERS[p].resets !== 'pacific' ? err.retryAt : 0);
+      else if (err.kind === 'auth' || err.kind === 'model' || err.kind === 'network') markErr(p, err.message);
+      fails.push(`${PROVIDERS[p].name}: ${err.message}`);
+      if (req.search && err.kind === 'bad' && p === 'gemini') fails[fails.length - 1] += ' (web search may need billing on this key)';
+    }
+  }
+  const e = new AIError('all', fails.join('\n'));
+  e.fails = fails;
+  throw e;
+}
+export function parseJSON(t) {
+  if (t == null) return undefined;
+  let s = String(t).trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '').trim();
+  try { return JSON.parse(s); } catch (e) { /* look inside */ }
+  const a = s.indexOf('{'), b = s.lastIndexOf('}'), c = s.indexOf('['), d = s.lastIndexOf(']');
+  const tries = [];
+  if (a >= 0 && b > a) tries.push(s.slice(a, b + 1));
+  if (c >= 0 && d > c) tries.push(s.slice(c, d + 1));
+  for (const x of tries) { try { return JSON.parse(x); } catch (e) { /* next */ } }
+  return undefined;
+}
+
+/* test a key: a tiny request that also proves the app can reach it */
+export async function test(p) {
+  const req = { messages: [{ role: 'user', text: 'Reply with the word OK.' }], temperature: 0, maxTokens: 10, timeout: 25000 };
+  try {
+    await CALL[p](req);
+    count(p);
+    return { ok: true, msg: 'Connected' };
+  } catch (e) {
+    if (e.kind === 'limit') { markFull(p); return { ok: false, msg: 'Works, but the free limit is used up for now.' }; }
+    markErr(p, e.message);
+    return { ok: false, msg: e.kind === 'network' ? 'Can’t reach it from the app (no internet, or blocked by the service).' : e.message };
+  }
+}
+/* Gemini: the best model this key can use, if the one set isn't there */
+export function bestGemini(list, current) {
+  if (!list.length || list.includes(current)) return current;
+  if (list.includes('gemini-flash-latest')) return 'gemini-flash-latest';
+  const ver = n => { const m = /^gemini-(\d+(?:\.\d+)?)-flash$/.exec(n); return m ? parseFloat(m[1]) : -1; };
+  const plain = list.filter(n => ver(n) >= 0).sort((a, b) => ver(b) - ver(a));
+  if (plain.length) return plain[0];
+  return list.find(n => !/lite/.test(n)) || list[0];
+}
+/* Gemini: find the newest free Flash model this key can use */
+export async function geminiModels() {
+  const key = S.settings.ai.gemini.key.trim();
+  const j = await http('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers: { 'x-goog-api-key': key } }, 20000);
+  return ((j && j.models) || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
+    .map(m => m.name.replace(/^models\//, '')).filter(n => /^gemini-.*flash/.test(n) && !/image|tts|audio|live|embedding|preview-\d\d-\d\d|exp/.test(n));
+}
+
+/* ---------- jobs ---------- */
+const COLOR_KEYS = COLORS.map(c => c.key).join('|');
+const SUBS = TYPES.map(t => `${t.key}: ${t.subs.join(', ')}`).join('; ');
+const STYLE = () => {
+  const s = S.settings.style;
+  const bits = [];
+  if (s.vibes && s.vibes.length) bits.push('Style: ' + s.vibes.join(', '));
+  if (s.likes && s.likes.length) bits.push('Likes colours: ' + s.likes.join(', '));
+  if (s.avoid && s.avoid.length) bits.push('Avoids colours: ' + s.avoid.join(', '));
+  if (s.notes) bits.push('Notes: ' + s.notes.slice(0, 300));
+  return bits.join('. ');
+};
+export async function tagPhoto(b64, many = true) {
+  const r = await ask({
+    system: 'You catalogue clothes from photos for a personal wardrobe app. Be precise about colours and garment types.',
+    json: true, temperature: .2,
+    messages: [{
+      role: 'user', images: [{ b64 }],
+      text: `List ${many ? 'every separate clothing item, pair of shoes or accessory (at most 4)' : 'the main clothing item'} in this photo. If someone is wearing them, list what they wear.
+For each item give:
+- box_2d: [ymin, xmin, ymax, xmax] around the item, each 0-1000
+- name: short, like "Olive overshirt" or "White sneakers"
+- type: one of top|outer|bottom|shoes|accessory (outer = worn over a top: jacket, overshirt, blazer, coat, cardigan)
+- sub: one of (${SUBS})
+- color: main colour, one of ${COLOR_KEYS}
+- pattern: one of ${PATTERNS.join('|')}
+- formality: 1 sporty, 2 casual, 3 smart casual, 4 smart, 5 formal
+- warmth: 0 (none) to 5 (very warm)
+Answer as JSON: {"items":[{...}]}. If there are no clothes, answer {"items":[]}.`,
+    }],
+  });
+  const items = Array.isArray(r.data) ? r.data : (r.data && r.data.items) || [];
+  return { items: items.slice(0, 4), by: r.by };
+}
+const short = it => `${it.name} (${it.type}${it.sub ? ', ' + it.sub : ''}, ${it.color}, formality ${it.formality})`;
+export async function pickLooks(cands, ctx) {
+  const wx = ctx.wx ? `${ctx.wx.city || ''}: now ${ctx.wx.now}°C, high ${ctx.wx.max}°, low ${ctx.wx.min}°` : 'unknown';
+  const r = await ask({
+    system: 'You are Kash, a sharp, friendly personal stylist. You pick outfits from the user\'s own clothes and explain in plain words.',
+    json: true, temperature: .6,
+    messages: [{
+      role: 'user',
+      text: `Occasion: ${ctx.occasion}. Weather: ${wx}. ${STYLE()}
+Here are outfit options made from my closet:
+${cands.map((l, i) => `${i + 1}. ${[l.outer, l.top, l.bottom, l.shoes, l.acc].filter(Boolean).map(short).join(' + ')}`).join('\n')}
+Pick the 3 best for today, best first. For each give a 2-3 word name and a "why" of at most 22 words: why the colours and pieces work, and the weather or occasion if useful.
+Answer as JSON: {"picks":[{"n":1,"name":"...","why":"..."}]}`,
+    }],
+  });
+  const picks = (r.data && r.data.picks) || [];
+  return { picks: picks.filter(p => Number.isInteger(+p.n) && cands[+p.n - 1]).map(p => ({ look: cands[+p.n - 1], name: String(p.name || '').slice(0, 40), why: String(p.why || '').slice(0, 220) })), by: r.by };
+}
+export async function stylistReply(history, closet, ctx, img) {
+  const list = closet.map((it, i) => `${i + 1}. ${short(it)}${it.laundry ? ' [in laundry]' : ''}${it.lastWorn ? ' [last worn ' + it.lastWorn + ']' : ''}`).join('\n');
+  const wx = ctx.wx ? `Weather in ${ctx.wx.city || 'my city'}: now ${ctx.wx.now}°C, high ${ctx.wx.max}°, low ${ctx.wx.min}°.` : '';
+  const sys = `You are Kash, the user's personal stylist inside the Kashkha app. Be warm, direct and brief (2-4 short sentences). Use plain English.
+You know the user's closet (numbered list below). When you suggest an outfit, use only items from this list that are not in the laundry, and include a top, a bottom and shoes (outerwear and an accessory are optional).
+${wx} Today is ${new Date().toDateString()}. Occasion picked on the Today screen: ${ctx.occasion || 'none'}.${ctx.today ? ' The look suggested on the Today screen: ' + ctx.today + '.' : ''} ${STYLE()}
+Closet:
+${list || '(empty)'}
+Always answer as JSON: {"reply":"...", "look": {"items":[numbers], "name":"2-3 words", "why":"max 20 words"} or null, "chips":["up to 3 short follow-up suggestions"]}.
+If the user sends a photo of a piece they are thinking of buying, say honestly whether it adds something new to their closet and what it would go with.`;
+  const msgs = history.slice(-10).map(m => ({ role: m.role === 'me' ? 'user' : 'assistant', text: m.role === 'me' ? m.text : (m.text || '') }));
+  if (img && msgs.length) msgs[msgs.length - 1].images = [{ b64: img }];
+  // the conversation must start with the user
+  while (msgs.length && msgs[0].role !== 'user') msgs.shift();
+  const r = await ask({ system: sys, json: true, messages: msgs, temperature: .7 });
+  const d = r.data || {};
+  let look = null;
+  if (d.look && Array.isArray(d.look.items)) {
+    const ids = d.look.items.map(n => closet[+n - 1]).filter(Boolean).map(it => it.id);
+    if (ids.length >= 3) look = { ids, name: String(d.look.name || '').slice(0, 40), why: String(d.look.why || '').slice(0, 200) };
+  }
+  return { reply: String(d.reply || r.text || '').slice(0, 1200), look, chips: (d.chips || []).slice(0, 3).map(String), by: r.by };
+}
+export async function findDeals(brands, countries) {
+  const r = await ask({
+    search: true, temperature: .2, maxTokens: 2500,
+    system: 'You find current, real clothing sales using web search. Never invent offers. Use only what you find in search results from this month.',
+    messages: [{
+      role: 'user',
+      text: `Today is ${new Date().toDateString()}. Search for sales, discounts or promo events happening now (or announced for the next 2 weeks) at these brands: ${brands.join(', ')}, in these countries: ${countries.join(', ')}.
+Answer only with JSON: {"deals":[{"brand":"","country":"","title":"short description","discount":"e.g. up to 50%","ends":"date or empty","url":"link to the source"}]}.
+List at most 10. If you find nothing current for a brand, leave it out.`,
+    }],
+  });
+  const d = parseJSON(r.text);
+  const deals = ((d && d.deals) || []).filter(x => x && x.brand && x.title).slice(0, 12);
+  return { deals, sources: r.sources || [], by: r.by };
+}
+export function saveAI() { saveSettings(); emit('usage'); }
