@@ -60,12 +60,13 @@ const GOOD = {
   burgundy: 'navy grey beige white charcoal denim indigo cream khaki', sage: 'white cream beige navy black indigo denim',
 };
 const goodPair = (a, b) => { const g = GOOD[a] || '', h = GOOD[b] || ''; return g === '*' || h === '*' || g.split(' ').includes(b) || h.split(' ').includes(a); };
-const hue = hex => { const r = parseInt(hex.slice(1, 3), 16) / 255, g = parseInt(hex.slice(3, 5), 16) / 255, b = parseInt(hex.slice(5, 7), 16) / 255; const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn; if (!d) return 0; let h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; return (h * 60 + 360) % 360; };
+const hueOf = hex => { const r = parseInt(hex.slice(1, 3), 16) / 255, g = parseInt(hex.slice(3, 5), 16) / 255, b = parseInt(hex.slice(5, 7), 16) / 255; const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn; if (!d) return 0; let h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; return (h * 60 + 360) % 360; };
 const neutral = key => (COLOR[key] || {}).neutral !== false && key !== 'multi';
+const memo = fn => { const m = new Map(); return k => { let v = m.get(k); if (v === undefined) { v = fn(k); m.set(k, v); } return v; }; };
 const isDenim = it => ['denim', 'indigo'].includes(it.color) || ['jeans'].includes(it.sub) || (it.sub === 'jacket' && it.color === 'denim');
 /* a small, steady nudge per day so equally good looks take turns */
 const jitter = (key, day) => { let h = 2166136261; const t = key + day; for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 16777619); } return ((h >>> 0) % 1000) / 1000 * 2.4; };
-const lum = key => luminance(colorOf(key).hex);
+const lum = memo(key => luminance(colorOf(key).hex));
 
 /* ---------- scoring a look ---------- */
 // look = { outer?, top, bottom, shoes, acc? } of items
@@ -106,7 +107,7 @@ export function score(look, ctx = {}) {
   const accents = vis.filter(c => !neutral(c));
   const uniqAcc = [...new Set(accents)];
   if (uniqAcc.length === 2) {
-    const h1 = hue(colorOf(uniqAcc[0]).hex), h2 = hue(colorOf(uniqAcc[1]).hex), dh = Math.min(Math.abs(h1 - h2), 360 - Math.abs(h1 - h2));
+    const h1 = hueOf(colorOf(uniqAcc[0]).hex), h2 = hueOf(colorOf(uniqAcc[1]).hex), dh = Math.min(Math.abs(h1 - h2), 360 - Math.abs(h1 - h2));
     s -= dh < 35 || (dh > 150 && dh < 210) ? 6 : 14;
   } else if (uniqAcc.length > 2) s -= 22;
   const pats = parts.filter(p => p.pattern && p.pattern !== 'solid' && p.pattern !== 'textured').length;
@@ -143,21 +144,24 @@ export function score(look, ctx = {}) {
   if (look.acc && look.shoes && look.acc.sub === 'watch') { if (look.acc.color === look.shoes.color) s += 2; }
   // 5. what you wore lately
   const today = ctx.day || dayKey();
+  const dc = ctx._days || (ctx._days = new Map());
   for (const p of [look.top, look.bottom]) {
     if (!p || !p.lastWorn) continue;
-    const d = daysBetween(p.lastWorn, today);
+    let d = dc.get(p.lastWorn);
+    if (d === undefined) { d = daysBetween(p.lastWorn, today); dc.set(p.lastWorn, d); }
     if (d >= 0 && d <= 1) s -= 9; else if (d >= 0 && d <= 3) s -= 4;
   }
-  if (ctx.recent && ctx.recent.has(lookKey(parts.map(p => p.id)))) s -= 20;
+  const needKey = (ctx.recent && ctx.recent.size) || (ctx.disliked && ctx.disliked.size) || (ctx.saved && ctx.saved.size);
+  const k = needKey ? lookKey(parts.map(p => p.id)) : '';
+  if (needKey && ctx.recent && ctx.recent.has(k)) s -= 20;
   // 6. your taste
   const st = (S.settings && S.settings.style) || {};
   for (const p of parts) {
     if ((st.avoid || []).includes(p.color)) s -= 15;
     if ((st.likes || []).includes(p.color)) s += 2;
   }
-  const k = lookKey(parts.map(p => p.id));
-  if (ctx.disliked && ctx.disliked.has(k)) s -= 40;
-  const sv = ctx.saved && ctx.saved.get(k);
+  if (needKey && ctx.disliked && ctx.disliked.has(k)) s -= 40;
+  const sv = needKey && ctx.saved && ctx.saved.get(k);
   if (sv) s += sv.rating > 0 ? 4 : 2;
   return Math.max(30, Math.min(99, Math.round(s)));
 }
@@ -192,7 +196,15 @@ export function generate(ctx, opt = {}) {
   if (!p.top.length || !p.bottom.length || !p.shoes.length) return [];
   const cap = (arr, n, f) => arr.length <= n ? arr : arr.map(x => [x, f(x)]).sort((a, b) => b[1] - a[1]).slice(0, n).map(x => x[0]);
   const fitF = it => -Math.abs((it.formality || 2) - (OCC[ctx.occasion] || OCC.Work).f) + (it.lastWorn ? 0 : .1) + Math.random() * .05;
-  const c = opt.caps || { top: 40, bottom: 28, shoes: 16, outer: 16 };
+  const c = { ...(opt.caps || { top: 40, bottom: 28, shoes: 16, outer: 16 }) };
+  const size = () => Math.min(p.top.length, c.top) * Math.min(p.bottom.length, c.bottom) * Math.min(p.shoes.length, c.shoes) * (Math.min(p.outer.length, c.outer) + 1);
+  const budget = opt.budget || 20000;
+  for (let guard = 0; size() > budget && guard < 60; guard++) {
+    // trim the biggest pool first, never below a useful choice
+    const k = ['top', 'bottom', 'shoes', 'outer'].map(t => [t, Math.min(p[t].length, c[t])]).sort((a, b) => b[1] - a[1])[0];
+    c[k[0]] = Math.max({ top: 8, bottom: 6, shoes: 4, outer: 3 }[k[0]], k[1] - 1);
+    if (c[k[0]] === k[1]) break;
+  }
   let tops = cap(p.top, c.top, fitF), bottoms = cap(p.bottom, c.bottom, fitF), shoes = cap(p.shoes, c.shoes, fitF), outers = [null, ...cap(p.outer, c.outer, fitF)];
   if (opt.must) {
     // only looks with this piece: fix its slot, keep the others
@@ -328,7 +340,7 @@ export function allLooks(opt = {}) {
   const res = new Map();
   for (const o of OCCASIONS) {
     const ctx = context(o.key, null);
-    for (const l of generate(ctx, { limit: 800, min: opt.min || 80, must: opt.must, caps: { top: 26, bottom: 16, shoes: 9, outer: 9 } })) {
+    for (const l of generate(ctx, { limit: 800, min: opt.min || 80, must: opt.must, caps: { top: 26, bottom: 16, shoes: 9, outer: 9 }, budget: 9000 })) {
       const prev = res.get(l.key);
       if (!prev || prev.score < l.score) res.set(l.key, { ...l, occasion: o.key });
     }
@@ -359,7 +371,7 @@ export function gain(piece, items = S.items, min = 80) {
   const seen = new Set();
   for (const o of OCCASIONS) {
     const ctx = context(o.key, null);
-    for (const l of generate(ctx, { items: withIt, must: piece.id || 'new-piece', min, limit: 2000 })) if (!seen.has(l.key)) { seen.add(l.key); n++; }
+    for (const l of generate(ctx, { items: withIt, must: piece.id || 'new-piece', min, limit: 2000, caps: { top: 24, bottom: 14, shoes: 9, outer: 9 } })) if (!seen.has(l.key)) { seen.add(l.key); n++; }
   }
   return n;
 }

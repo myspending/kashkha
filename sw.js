@@ -1,6 +1,6 @@
 /* Kashkha · works offline. Made by tools/release.py: don't edit the list by hand. */
 const VERSION = '1.0.0';
-const RELEASED = '2026-12-18';
+const RELEASED = '2026-12-19';
 const NOTES = 'First version: Today, Closet, Looks, Stylist, Shopping, try-on and three AIs.';
 const CACHE = 'kashkha-' + VERSION;
 const FILES = [
