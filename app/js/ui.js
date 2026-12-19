@@ -80,7 +80,7 @@ export const spark = (size = 18) => ic('stylist', size, 2);
 export function skeletonBento() {
   return `<div class="bento"><div class="sk r2"></div><div class="sk"></div><div class="sk"></div><div class="sk wide" style="height:92px"></div></div>`;
 }
-export const by = p => p ? ({ gemini: 'Gemini', github: 'GitHub Models', claude: 'Claude', local: 'Kashkha' }[p] || p) : 'Kashkha';
+export const by = p => p ? ({ gemini: 'Gemini', 'gemini-lite': 'Gemini', github: 'GitHub Models', claude: 'Claude', local: 'Kashkha' }[p] || p) : 'Kashkha';
 
 /* simple garment shapes, for pieces you don't own yet (shopping) */
 const GLYPH = {

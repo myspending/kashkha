@@ -1,0 +1,42 @@
+import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from harness import *
+srv = start()
+def tap(page, sel, wait=500):
+    loc = page.locator(sel); (loc.last if sel.startswith('.sheet') else loc.first).click(); page.wait_for_timeout(wait)
+ok = lambda name, cond: print(('OK   ' if cond else 'FAIL ') + name)
+with sync_playwright() as p:
+    br, ctx, page, errs = open_page(p)
+    page.goto('http://127.0.0.1:8765/'); page.wait_for_timeout(900)
+    tap(page, 'text=Try it with a sample closet', 1200)
+    tap(page, '[data-to="ai"]', 1000)
+    page.locator('[data-key="gemini"]').fill('AIzaTESTKEY123')
+    tap(page, '[data-act="aiTest"][data-p="gemini"]', 2500)
+    st = page.evaluate("import('./js/store.js').then(m => m.S.settings.ai.gemini)")
+    ok('main model is Helium: ' + st['model'], st['model'] == 'gemini-helium')
+    ok('backup is Flash-Lite: ' + st['backup'], st['backup'] == 'gemini-flash-lite-latest')
+    ok('test used Helium', CALLS[-1][0] == 'gemini:gemini-helium')
+    ok('thinking set low, no temperature', '"thinkingLevel": "low"' in CALLS[-1][1] and 'temperature' not in CALLS[-1][1])
+    page.locator('#ai').scroll_into_view_if_needed(); page.wait_for_timeout(300)
+    shot(page, '96-gemini-card')
+    # Helium is full: the same key moves on to Flash-Lite
+    os.environ['GEMINI_429'] = 'gemini-helium'
+    tap(page, '[data-act="back"]', 400); tap(page, '[data-tab="stylist"]', 700)
+    page.locator('#chIn').fill('Dinner tonight, smart casual'); tap(page, '[data-act="chSend"]', 3000)
+    models = [c[0] for c in CALLS[-3:]]
+    ok('Helium full, then Flash-Lite answered: ' + str(models), models[-2:] == ['gemini:gemini-helium', 'gemini:gemini-flash-lite-latest'])
+    ok('chat shows a look', page.locator('.clook').count() >= 1)
+    ok('status shows Flash-Lite', 'Flash-Lite' in page.locator('.chat-h').inner_text())
+    shot(page, '97-chat-lite')
+    # deals: free search on Gemini 2.5 Flash, not counted in the meters
+    before = page.evaluate("import('./js/ai.js').then(m => m.usage('gemini-lite').used)")
+    tap(page, '[data-tab="closet"]', 800); tap(page, '#gapBanner', 1200)
+    tap(page, '[data-act="shopTab"][data-v="deals"]', 500); tap(page, '[data-act="findDeals"]', 2500)
+    ok('deals searched with ' + CALLS[-1][0], CALLS[-1][0] == 'gemini:gemini-2.5-flash' and 'google_search' in CALLS[-1][1])
+    after = page.evaluate("import('./js/ai.js').then(m => m.usage('gemini-lite').used)")
+    ok('deals did not use daily requests', before == after)
+    ok('deals listed', page.locator('.deal').count() == 2)
+    tap(page, '[data-act="back"]', 400); tap(page, '[data-act="profile"]', 900); page.locator('#ai').scroll_into_view_if_needed(); page.wait_for_timeout(300)
+    shot(page, '98-meters-after')
+    print('\n'.join(e for e in errs if '429' not in e) or 'no errors')
+    br.close()
+srv.shutdown()

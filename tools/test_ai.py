@@ -57,7 +57,7 @@ with sync_playwright() as p:
     tap(page, '[data-act="shopTab"][data-v="deals"]', 500); tap(page, '[data-act="findDeals"]', 2500); hide_toast(page); shot(page, '71-shop-deals')
     tap(page, '[data-act="shopTab"][data-v="list"]', 500); shot(page, '72-shop-list')
     # Gemini full: switches to GitHub Models
-    os.environ['GEMINI_429'] = '1'
+    os.environ['GEMINI_429'] = 'all'
     tap(page, '[data-act="back"]', 400); tap(page, '[data-act="profile"]', 800)
     page.locator('#ai-github [data-act="aiOpen"]').count() and tap(page, '#ai-github [data-act="aiOpen"]', 400)
     page.locator('[data-key="github"]').fill('github_pat_TEST'); tap(page, '[data-act="aiTest"][data-p="github"]', 1500)

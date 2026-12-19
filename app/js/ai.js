@@ -9,8 +9,14 @@ export const PROVIDERS = {
   gemini: {
     name: 'Gemini', by: 'Google', color: 'linear-gradient(135deg,#4285F4,#9B72CB 55%,#D96570)', letter: 'G',
     free: true, vision: true, search: true, keyHint: 'AIza…', keyUrl: 'https://aistudio.google.com/apikey',
-    models: ['gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-2.5-flash', 'gemini-2.5-flash-lite'],
-    limitNote: 'Free daily requests (see AI Studio › Rate limits)', resets: 'pacific',
+    models: ['gemini-helium', 'gemini-4-hydrogen', 'gemini-flash-latest'],
+    limitNote: 'Google doesn’t publish the free number. AI Studio shows it under Rate limits (about 20 a day)', resets: 'pacific',
+  },
+  // the same Gemini key, a lighter model with its own, bigger free allowance: used when the main one is full
+  'gemini-lite': {
+    name: 'Gemini Flash-Lite', by: 'Google', twin: 'gemini', color: 'linear-gradient(135deg,#4285F4,#9B72CB 55%,#D96570)', letter: 'G',
+    free: true, vision: true, search: false, models: ['gemini-flash-lite-latest', 'gemini-3.5-flash-lite', 'gemini-2.5-flash-lite'],
+    limitNote: 'About 500 free a day', resets: 'pacific',
   },
   github: {
     name: 'GitHub Models', by: 'GitHub', color: 'linear-gradient(135deg,#24292F,#57606A)', letter: 'GH',
@@ -51,14 +57,20 @@ function u(p) {
   if (x.fullUntil && x.fullUntil < now) { x.fullUntil = 0; if (x.err === 'full') x.err = ''; }
   return x;
 }
+/* key, model and daily limit of each AI (Flash-Lite shares the Gemini key) */
+export function conf(p) {
+  const a = S.settings.ai;
+  if (p === 'gemini-lite') return { key: a.gemini.key, model: a.gemini.backup, limit: +a.gemini.backupLimit || 500 };
+  return a[p];
+}
 export function usage(p) {
-  const x = u(p), cfg = S.settings.ai[p], P = PROVIDERS[p];
-  const limit = P.free ? Math.max(1, +cfg.limit || (p === 'gemini' ? 20 : 150)) : 0;
+  const x = u(p), cfg = conf(p), P = PROVIDERS[p];
+  const limit = P.free ? Math.max(1, +cfg.limit || (p === 'gemini' ? 20 : p === 'gemini-lite' ? 500 : 150)) : 0;
   const left = P.free ? Math.max(0, limit - x.n) : null;
   let resetAt = 0;
   if (P.resets === 'pacific') resetAt = nextPacificMidnight();
   else if (P.resets === 'rolling' && x.log.length) resetAt = Math.min(...x.log) + 864e5;
-  return { used: x.n, limit, left, full: !!x.fullUntil || (P.free && left === 0), fullUntil: x.fullUntil, resetAt, err: x.err, total: x.total || 0, ready: !!cfg.key };
+  return { used: x.n, limit, left, full: !!x.fullUntil || (P.free && left === 0), fullUntil: x.fullUntil, resetAt, err: x.err, total: x.total || 0, ready: !!(cfg.key && cfg.model !== '') };
 }
 export const timeOf = t => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 function count(p) {
@@ -79,8 +91,15 @@ function markErr(p, msg) { const x = u(p); x.err = msg; saveUsage(); emit('usage
 /* which AIs can do this job, in your order */
 export function chain(need = {}) {
   const a = S.settings.ai;
-  const list = a.order.filter(p => PROVIDERS[p] && a[p].key && (!need.search || PROVIDERS[p].search) && (!need.vision || PROVIDERS[p].vision));
-  return a.auto ? list : list.slice(0, 1);
+  const ok = p => PROVIDERS[p] && conf(p).key && conf(p).model !== '' && (!need.search || PROVIDERS[p].search) && (!need.vision || PROVIDERS[p].vision);
+  const list = [];
+  for (const p of a.order) {
+    if (ok(p)) list.push(p);
+    // Gemini's lighter model comes right after the main one (same key, separate free allowance)
+    if (p === 'gemini' && !need.search && ok('gemini-lite')) list.push('gemini-lite');
+  }
+  if (a.auto) return list;
+  return list.slice(0, list[1] === 'gemini-lite' ? 2 : 1);
 }
 export const anyAI = need => chain(need).length > 0;
 export function activeAI(need) {
@@ -110,19 +129,29 @@ async function http(url, init, ms = 60000) {
   return body;
 }
 
-async function gemini(req) {
-  const cfg = S.settings.ai.gemini;
+const newGen = m => /helium|hydrogen|neon|carbon|gemini-(3|4)|flash-latest|flash-lite-latest/.test(m);
+async function gemini(req, model, noThink) {
+  const key = S.settings.ai.gemini.key.trim();
   const contents = req.messages.map(m => ({
     role: m.role === 'assistant' ? 'model' : 'user',
     parts: [...(m.images || []).map(i => ({ inline_data: { mime_type: i.mime || 'image/jpeg', data: i.b64 } })), { text: m.text || ' ' }],
   }));
-  const body = { contents, generationConfig: { temperature: req.temperature ?? .7 } };
+  const body = { contents, generationConfig: {} };
+  // newer models: keep Google's default temperature, and think a little only, for quick answers
+  if (newGen(model)) { if (!noThink) body.generationConfig.thinkingConfig = { thinkingLevel: 'low' }; }
+  else body.generationConfig.temperature = req.temperature ?? .7;
   if (req.system) body.systemInstruction = { parts: [{ text: req.system }] };
   if (req.search) body.tools = [{ google_search: {} }];
   else if (req.json) body.generationConfig.responseMimeType = 'application/json';
-  const j = await http(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cfg.model || 'gemini-flash-latest')}:generateContent`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': cfg.key.trim() }, body: JSON.stringify(body),
-  }, req.timeout);
+  let j;
+  try {
+    j = await http(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body),
+    }, req.timeout);
+  } catch (e) {
+    if (e.kind === 'bad' && !noThink && /think/i.test(e.message)) return gemini(req, model, true);
+    throw e;
+  }
   const cand = j && j.candidates && j.candidates[0];
   if (!cand) throw new AIError('bad', (j && j.promptFeedback && j.promptFeedback.blockReason) ? 'Gemini would not answer this.' : 'Empty answer.');
   const text = ((cand.content && cand.content.parts) || []).filter(p => !p.thought && p.text).map(p => p.text).join('');
@@ -168,7 +197,20 @@ async function claude(req) {
   if (!text) throw new AIError('bad', 'Empty answer.');
   return { text, sources };
 }
-const CALL = { gemini, github, claude };
+/* deals: Gemini 2.5 Flash and Flash-Lite include free Google Search (up to 500 a day); newer models don't on the free plan */
+async function geminiSearch(req) {
+  let last;
+  for (const m of ['gemini-2.5-flash', 'gemini-2.5-flash-lite', conf('gemini').model]) {
+    try { return await gemini(req, m); }
+    catch (e) { last = e; if (e.kind !== 'model' && e.kind !== 'bad') throw e; }
+  }
+  throw last;
+}
+const CALL = {
+  gemini: req => req.search ? geminiSearch(req) : gemini(req, conf('gemini').model || 'gemini-helium'),
+  'gemini-lite': req => gemini(req, conf('gemini-lite').model || 'gemini-flash-lite-latest'),
+  github, claude,
+};
 
 /* ask the first AI that can answer; switch when one is full or unreachable */
 export async function ask(req) {
@@ -176,12 +218,14 @@ export async function ask(req) {
   if (!list.length) throw new AIError('none', req.search ? 'Searching the web needs Gemini or Claude. Add a key in AI settings.' : 'Connect a free AI first (Profile › AI).');
   const fails = [];
   // AIs with requests left first; one that only reached the limit you set (not the real one) is still tried last
-  const order = [...list.filter(p => !usage(p).full), ...list.filter(p => usage(p).full && !usage(p).fullUntil)];
-  for (const p of list) if (usage(p).fullUntil) fails.push(`${PROVIDERS[p].name}: free limit used up until ${timeOf(usage(p).fullUntil)}`);
+  // a web search on Gemini uses its own free allowance, so a full main model doesn't stop it
+  const st = p => req.search && p === 'gemini' ? { full: false, fullUntil: 0 } : usage(p);
+  const order = [...list.filter(p => !st(p).full), ...list.filter(p => st(p).full && !st(p).fullUntil)];
+  for (const p of list) if (st(p).fullUntil) fails.push(`${PROVIDERS[p].name}: free limit used up until ${timeOf(st(p).fullUntil)}`);
   for (const p of order) {
     try {
       const res = await CALL[p](req);
-      count(p);
+      if (!(req.search && p === 'gemini')) count(p);      // web searches have their own free allowance
       if (req.json) {
         const data = parseJSON(res.text);
         if (data === undefined) throw new AIError('bad', 'The answer was not in the right shape.');
@@ -190,10 +234,10 @@ export async function ask(req) {
       return { text: res.text, sources: res.sources, by: p };
     } catch (e) {
       const err = e instanceof AIError ? e : new AIError('bad', e.message || String(e));
-      if (err.kind === 'limit') markFull(p, err.retryAt && PROVIDERS[p].resets !== 'pacific' ? err.retryAt : 0);
+      if (err.kind === 'limit' && !(req.search && p === 'gemini')) markFull(p, err.retryAt && PROVIDERS[p].resets !== 'pacific' ? err.retryAt : 0);
       else if (err.kind === 'auth' || err.kind === 'model' || err.kind === 'network') markErr(p, err.message);
       fails.push(`${PROVIDERS[p].name}: ${err.message}`);
-      if (req.search && err.kind === 'bad' && p === 'gemini') fails[fails.length - 1] += ' (web search may need billing on this key)';
+      if (req.search && p === 'gemini' && err.kind !== 'auth') fails[fails.length - 1] += ' (free web search: try again later)';
     }
   }
   const e = new AIError('all', fails.join('\n'));
@@ -227,7 +271,10 @@ export async function test(p) {
 }
 /* Gemini: the best model this key can use, if the one set isn't there */
 export function bestGemini(list, current) {
-  if (!list.length || list.includes(current)) return current;
+  if (!list.length) return current;
+  // Gemini Helium (Dec 2026) is Google's newest free model; "Flash latest" was the old default here
+  if (list.includes('gemini-helium') && (!current || current === 'gemini-flash-latest' || !list.includes(current))) return 'gemini-helium';
+  if (list.includes(current)) return current;
   if (list.includes('gemini-flash-latest')) return 'gemini-flash-latest';
   const ver = n => { const m = /^gemini-(\d+(?:\.\d+)?)-flash$/.exec(n); return m ? parseFloat(m[1]) : -1; };
   const plain = list.filter(n => ver(n) >= 0).sort((a, b) => ver(b) - ver(a));
@@ -239,7 +286,13 @@ export async function geminiModels() {
   const key = S.settings.ai.gemini.key.trim();
   const j = await http('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers: { 'x-goog-api-key': key } }, 20000);
   return ((j && j.models) || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
-    .map(m => m.name.replace(/^models\//, '')).filter(n => /^gemini-.*flash/.test(n) && !/image|tts|audio|live|embedding|preview-\d\d-\d\d|exp/.test(n));
+    .map(m => m.name.replace(/^models\//, '')).filter(n => /^gemini-/.test(n) && !/image|tts|audio|live|embedding|omni|transcribe|decision|neon|carbon|robotics|computer|preview-\d\d-\d\d|exp/.test(n));
+}
+/* the lighter backup this key can use */
+export function bestLite(list, current) {
+  if (!list.length) return current;
+  if (current && list.includes(current)) return current;
+  return ['gemini-flash-lite-latest', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-2.5-flash-lite'].find(m => list.includes(m)) || current;
 }
 
 /* ---------- jobs ---------- */

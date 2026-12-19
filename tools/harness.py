@@ -44,15 +44,16 @@ def gemini(route, req):
     if req.method == 'OPTIONS':
         route.fulfill(status=204, headers={'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': 'POST, GET'}); return
     if req.method == 'GET':
-        body = {'models': [{'name': 'models/gemini-flash-latest', 'supportedGenerationMethods': ['generateContent']},
-                           {'name': 'models/gemini-3-flash', 'supportedGenerationMethods': ['generateContent']},
-                           {'name': 'models/gemini-3-flash-lite', 'supportedGenerationMethods': ['generateContent']},
-                           {'name': 'models/gemini-3-pro-image', 'supportedGenerationMethods': ['generateContent']}]}
+        names = ['gemini-helium', 'gemini-4-hydrogen', 'gemini-4-neon', 'gemini-4-carbon', 'gemini-3.5-flash-lite', 'gemini-flash-latest',
+                 'gemini-flash-lite-latest', 'gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-nano-banana-3', 'gemini-embedding-2']
+        body = {'models': [{'name': 'models/' + n, 'supportedGenerationMethods': ['embedContent'] if 'embedding' in n else ['generateContent']} for n in names]}
         route.fulfill(status=200, headers={'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json'}, body=json.dumps(body)); return
     b = json.loads(req.post_data or '{}')
     text = json.dumps(b)
-    CALLS.append(('gemini', text[:300]))
-    if os.environ.get('GEMINI_429'):
+    model = re.search(r'/models/([^:]+):', req.url).group(1)
+    CALLS.append(('gemini:' + model, text))
+    full = os.environ.get('GEMINI_429', '')
+    if full == 'all' or (full and full == model):
         route.fulfill(status=429, headers={'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json'}, body=json.dumps({'error': {'code': 429, 'message': 'Resource has been exhausted', 'status': 'RESOURCE_EXHAUSTED'}})); return
     has_img = 'inline_data' in text
     ans = answer_for(text, has_img, 'google_search' in text)

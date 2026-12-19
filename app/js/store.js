@@ -47,7 +47,7 @@ export const DEFAULT_SETTINGS = () => ({
   style: { likes: [], avoid: [], vibes: ['Smart casual'], notes: '' },
   ai: {
     order: ['gemini', 'github', 'claude'], auto: true,
-    gemini: { key: '', model: 'gemini-flash-latest', limit: 20 },
+    gemini: { key: '', model: 'gemini-helium', limit: 20, backup: 'gemini-flash-lite-latest', backupLimit: 500 },
     github: { key: '', model: 'openai/gpt-4.1-mini', limit: 150 },
     claude: { key: '', model: 'claude-haiku-5-5', limit: 0 },
   },
@@ -73,6 +73,8 @@ export async function load() {
   S.history = history.sort((a, b) => a.day < b.day ? 1 : -1);
   S.chat = chat.sort((a, b) => a.ts - b.ts);
   S.settings = merge(DEFAULT_SETTINGS(), settings);
+  // 1.0.0 used "Flash latest" by default; Gemini Helium is Google's newer free model
+  if (S.settings.ai.gemini.model === 'gemini-flash-latest' && !S.settings.ai.gemini.picked) S.settings.ai.gemini.model = 'gemini-helium';
   S.usage = usage || {};
   S.cache = cache || {};
   try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) { /* ignore */ }
