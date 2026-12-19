@@ -56,14 +56,20 @@ COUNTRIES = {
     'Qatar': ('QA', ['Qatar', 'Doha'], ['قطر', 'الدوحة']),
     'Jordan': ('JO', ['Jordan', 'Amman'], ['الأردن']),
 }
-AR_EDITIONS = {'EG', 'SA', 'AE'}   # other countries use the UAE Arabic edition
-
-SALE_Q_EN = '(sale OR sales OR discount OR discounts OR offers OR deals OR "% off")'
-SALE_Q_AR = '(تخفيضات OR تخفيض OR خصم OR خصومات OR عروض OR أوكازيون OR الأوكازيون)'
-EVENT_Q_EN = '("shopping festival" OR "black friday" OR "white friday" OR "mega sale" OR "winter sale" OR "end of season sale" OR "clearance sale")'
-EVENT_Q_AR = '("الجمعة البيضاء" OR "مهرجان التسوق" OR "التخفيضات الشتوية" OR "الأوكازيون الشتوي" OR "تخفيضات نهاية الموسم" OR "موسم التخفيضات")'
+# Google News editions: Arabic for Egypt, Saudi and the rest of the Arab world, English for the Gulf
+ED = {'EG:ar': ('ar', 'EG'), 'SA:ar': ('ar', 'SA'), 'AE:ar': ('ar', 'AE'), 'AE:en': ('en', 'AE')}
+SALE_Q_EN = '(sale OR sales OR discount OR offers OR deals OR "% off")'
+SALE_Q_AR = '(تخفيضات OR خصم OR خصومات OR عروض OR أوكازيون)'
+EVENT_Q_EN = '("shopping festival" OR "super sale" OR "white friday" OR "black friday" OR "mega sale" OR "end of season sale" OR "winter sale")'
+EVENT_Q_AR = '("الجمعة البيضاء" OR "مهرجان التسوق" OR "مهرجان دبي للتسوق" OR "التخفيضات الشتوية" OR "الأوكازيون" OR "موسم التخفيضات" OR "تخفيضات نهاية الموسم")'
 STORE_Q_EN = '(fashion OR clothes OR clothing OR mall OR malls OR stores OR brands)'
-STORE_Q_AR = '(ملابس OR الملابس OR أزياء OR الأزياء OR مول OR المولات OR المحلات OR الماركات)'
+STORE_Q_AR = '(ملابس OR الملابس OR أزياء OR مول OR المولات OR المحلات OR الماركات)'
+GROUPS = [['Zara', 'Bershka', 'Pull&Bear'], ['Massimo Dutti', 'Stradivarius', 'Mango'], ['LC Waikiki', 'DeFacto', 'Max'],
+          ['Centrepoint', 'Splash', 'H&M'], ['Nike', 'Adidas', 'Uniqlo']]
+# (country, edition, brand-group searches?, add the country's words to the search?)
+PLAN = [('Egypt', 'EG:ar', True, False), ('Saudi Arabia', 'SA:ar', True, False), ('UAE', 'AE:en', True, True), ('UAE', 'AE:ar', False, True),
+        ('Bahrain', 'AE:en', False, True), ('Kuwait', 'AE:en', False, True), ('Qatar', 'AE:en', False, True),
+        ('Iraq', 'AE:ar', False, True), ('Jordan', 'AE:ar', False, True), ('Bahrain', 'AE:ar', False, True), ('Kuwait', 'AE:ar', False, True)]
 
 SALE_EN = re.compile(r"\b(sale|sales|discounts?|discounted|offers?|deals?|clearance|promos?|promotions?|markdowns?|black friday|white friday|"
                      r"cyber monday|shopping festival|dsf|bogo|buy one get one)\b|\d+\s?%|%\s?off", re.I)
@@ -71,6 +77,10 @@ SALE_AR = ['تخفيض', 'خصم', 'خصوم', 'عروض', 'اوكازيون', '
            'مهرجان التسوق', 'مهرجان دبي للتسوق', 'تنزيلات', 'كوبون', 'كود خصم', '%']
 STORE_EN = re.compile(r"\b(fashion|clothes|clothing|apparel|wear|shoes|sneakers|mall|malls|stores?|shops?|retail(ers)?|brands?|outlets?|shopping)\b", re.I)
 STORE_AR = ['ملابس', 'ازياء', 'مول', 'محلات', 'ماركات', 'براندات', 'احذيه', 'متاجر', 'تسوق']
+
+NOT_DEAL = re.compile(r"\b(earnings|revenue|profit|profits|shares|stock|quarter|quarterly|fiscal|hiring|layoffs?|results|ceo|lawsuit|investors?)\b", re.I)
+NOT_DEAL_AR = ['ارباح', 'ايرادات', 'سهم', 'اسهم', 'البورصه', 'الربع']
+DIAG = os.environ.get('GITHUB_EVENT_NAME', 'push') != 'schedule'
 
 AR_DIGITS = str.maketrans('٠١٢٣٤٥٦٧٨٩٪', '0123456789%')
 
@@ -132,25 +142,31 @@ def get(url, timeout=25, headers=None, data=None):
         return r.read()
 
 
-def rss_url(q, lang, region):
-    if lang == 'en':
-        p = {'q': q, 'hl': 'en-US', 'gl': 'US', 'ceid': 'US:en'}
-    else:
-        region = region if region in AR_EDITIONS else 'AE'
-        p = {'q': q, 'hl': 'ar', 'gl': region, 'ceid': region + ':ar'}
+def rss_url(q, edition):
+    lang, region = ED[edition]
+    p = {'q': q, 'hl': 'en-' + region if lang == 'en' else 'ar', 'gl': region, 'ceid': edition}
     return 'https://news.google.com/rss/search?' + urllib.parse.urlencode(p)
 
 
+def quote(w):
+    return '"%s"' % w if ' ' in w or '&' in w else w
+
+
 def queries():
-    en_brands = '(' + ' OR '.join('"%s"' % n[0] for n in BRANDS.values()) + ')'
-    ar_brands = '(' + ' OR '.join(('"%s"' % n[1]) if ' ' in n[1] else n[1] for n in BRANDS.values()) + ')'
-    for country, (region, en, ar) in COUNTRIES.items():
-        c_en = '(' + ' OR '.join('"%s"' % w if ' ' in w else w for w in en) + ')'
-        c_ar = '(' + ' OR '.join(ar) + ')'
-        yield country, 'en', region, f'{en_brands} {SALE_Q_EN} {c_en} when:14d'
-        yield country, 'ar', region, f'{ar_brands} {SALE_Q_AR} {c_ar} when:14d'
-        yield country, 'en', region, f'{EVENT_Q_EN} {STORE_Q_EN} {c_en} when:14d'
-        yield country, 'ar', region, f'{EVENT_Q_AR} {STORE_Q_AR} {c_ar} when:14d'
+    """(country, edition, search) for every search this run makes, about 35."""
+    for country, edition, groups, add_place in PLAN:
+        lang = ED[edition][0]
+        _, en, ar = COUNTRIES[country]
+        place = (' (' + ' OR '.join(quote(w) for w in (en if lang == 'en' else ar)) + ')') if add_place else ''
+        names = (lambda b: BRANDS[b][0]) if lang == 'en' else (lambda b: BRANDS[b][1])
+        sale, event, store = (SALE_Q_EN, EVENT_Q_EN, STORE_Q_EN) if lang == 'en' else (SALE_Q_AR, EVENT_Q_AR, STORE_Q_AR)
+        if groups:
+            for g in GROUPS:
+                yield country, edition, '(' + ' OR '.join(quote(names(b)) for b in g) + ') ' + sale + place + ' when:14d'
+        else:
+            every = [names(b) for b in BRANDS]
+            yield country, edition, '(' + ' OR '.join(quote(n) for n in every) + ') ' + sale + place + ' when:14d'
+        yield country, edition, event + ' ' + store + place + ' when:14d'
 
 
 def parse_rss(data):
@@ -175,16 +191,18 @@ def parse_rss(data):
 
 def collect(now, stats):
     seen, found = {}, []
-    for country, lang, region, q in queries():
-        url = rss_url(q, lang, region)
+    for country, edition, q in queries():
+        url = rss_url(q, edition)
         try:
             items = parse_rss(get(url))
             stats['ok'] += 1
         except (urllib.error.URLError, ET.ParseError, TimeoutError, ValueError, OSError) as e:
-            stats['failed'].append('%s %s: %s' % (country, lang, str(getattr(e, 'code', '') or e)[:60]))
+            stats['failed'].append('%s %s: %s' % (country, edition, str(getattr(e, 'code', '') or e)[:60]))
             items = []
         stats['queries'] += 1
         stats['headlines'] += len(items)
+        if DIAG:
+            stats.setdefault('diag', []).append({'c': country, 'e': edition, 'q': q[:70], 'n': len(items), 'top': [x['t'][:90] for x in items[:3]]})
         for x in items:
             if not x['when'] or now - x['when'] > timedelta(days=KEEP_DAYS) or x['when'] > now + timedelta(days=1):
                 continue
@@ -194,8 +212,13 @@ def collect(now, stats):
             seen[k] = True
             found.append({'id': k, 't': x['t'], 's': x['s'], 'd': x['when'].strftime('%Y-%m-%d'), 'c': country_in(x['t'], country), 'url': x['url'], 'b': brands_in(x['t'])})
         time.sleep(1.2)
-    # keep headlines that talk about a sale, at one of the brands or at clothing shops and malls
-    return [x for x in found if is_sale(x['t']) and (x['b'] or is_store(x['t']))]
+    # keep headlines that talk about a sale, at one of the brands or at clothing shops and malls, and aren't company news
+    return [x for x in found if is_sale(x['t']) and (x['b'] or is_store(x['t'])) and not not_deal(x['t'])]
+
+
+def not_deal(text):
+    t = norm(text)
+    return bool(NOT_DEAL.search(text)) or any(norm(w).strip() in t for w in NOT_DEAL_AR)
 
 
 # ---------- GitHub Models ----------
@@ -219,9 +242,29 @@ def chat(model, system, user):
     if re.search(r'gpt-5|/o\d', model):
         body.pop('temperature')
         body['max_completion_tokens'] = body.pop('max_tokens')
-    raw = get('https://models.github.ai/inference/chat/completions', timeout=120, data=json.dumps(body).encode(),
-              headers={'Authorization': 'Bearer ' + TOKEN, 'Content-Type': 'application/json', 'Accept': 'application/json'})
-    return json.loads(raw)['choices'][0]['message']['content']
+    req = urllib.request.Request('https://models.github.ai/inference/chat/completions', data=json.dumps(body).encode(), method='POST',
+                                 headers={'Authorization': 'Bearer ' + TOKEN, 'Content-Type': 'application/json', 'Accept': 'application/json', 'User-Agent': UA})
+    with urllib.request.urlopen(req, timeout=120) as r:
+        raw, status, where = r.read().decode('utf-8', 'replace'), r.status, r.geturl()
+    if not raw.strip():
+        raise RuntimeError('empty answer, HTTP %s from %s' % (status, where[:80]))
+    try:
+        msg = json.loads(raw)['choices'][0]['message']
+    except (ValueError, KeyError, IndexError, TypeError):
+        raise RuntimeError('unexpected answer, HTTP %s: %s' % (status, raw[:160]))
+    return msg.get('content') or ''
+
+
+def as_json(text):
+    """The JSON object in a model's answer, also when it's wrapped in ``` fences or has words around it."""
+    t = re.sub(r'^```(?:json)?\s*|\s*```$', '', (text or '').strip())
+    try:
+        return json.loads(t)
+    except ValueError:
+        a, b = t.find('{'), t.rfind('}')
+        if a >= 0 and b > a:
+            return json.loads(t[a:b + 1])
+        raise RuntimeError('answer was not JSON: ' + t[:120])
 
 
 SYSTEM = 'You read news headlines about shops and pick only real, current sales or offers at clothing and shoe stores. Never invent anything: use only what a headline says.'
@@ -234,25 +277,28 @@ Answer only with JSON: {{"deals":[{{"i":0,"brands":["Zara"],"country":"Egypt","t
 Rules:
 - Keep a headline only if it announces or describes a sale, discount, offer or sale season at a clothing, shoe or sportswear store or brand, or at a mall or shopping festival. Skip company results, store openings or closings, court cases, new collections without a discount, and anything that isn't about shopping.
 - Skip a sale the headline says has already ended before today.
+- Skip a sale in another country (for example a US or UK store, website or mall). Keep it only if it is in, or clearly for shoppers in, one of the countries below.
 - brands: only names from this list that the headline mentions: {", ".join(BRANDS)}. Otherwise [].
-- country: where the sale is, one of: {", ".join(COUNTRIES)}. Use c when the headline doesn't say.
+- country: where the sale is, one of: {", ".join(COUNTRIES)}. Use c when the headline doesn't name a country.
 - title: a short English description of the offer, at most 70 characters, without the brand name at the start. Example: "Winter sale, up to 50% off in all stores".
 - discount: like "up to 50%", "30%" or "buy 1 get 1"; "" if the headline gives none.
 - ends: the end date if the headline gives one, like "31 Dec"; else "".
 Headlines:
 {lines}'''
-    last = None
+    tries = []
     for m in models():
         try:
-            data = json.loads(chat(m, SYSTEM, user))
+            data = as_json(chat(m, SYSTEM, user))
             return m, data.get('deals') or []
         except urllib.error.HTTPError as e:
-            last = 'HTTP %s %s' % (e.code, e.read()[:160].decode('utf-8', 'replace'))
+            tries.append('%s: HTTP %s %s' % (m, e.code, e.read()[:160].decode('utf-8', 'replace')))
             if e.code in (401, 403, 429):
                 break          # no access, or the free limit for now: don't try the others
         except Exception as e:  # noqa: BLE001 - a bad answer: try the next model
-            last = str(e)[:160]
-    raise RuntimeError(last or 'no model answered')
+            tries.append('%s: %s' % (m, str(e)[:200]))
+        if len(tries) >= 3:
+            break
+    raise RuntimeError(' | '.join(tries) or 'no model answered')
 
 
 def previous():
