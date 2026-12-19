@@ -1,5 +1,5 @@
 # Kashkha deals helper: reads sale news every 6 hours and saves deals.json on the "deals" branch.
-# Free in a public repo. Uses no keys: GitHub Models is reached with this workflow's own token.
+# Free in a public repo. Uses no keys. The app asks your own free Gemini which headlines are real deals.
 name: Deals
 
 on:
@@ -12,7 +12,6 @@ on:
 
 permissions:
   contents: write
-  models: read
 
 concurrency:
   group: deals
@@ -27,8 +26,6 @@ jobs:
         with:
           sparse-checkout: .github/deals
       - name: Read sale news
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python3 .github/deals/collect.py out/deals.json
       - name: Save deals.json on the deals branch
         env:

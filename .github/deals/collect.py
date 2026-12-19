@@ -4,8 +4,8 @@
 Runs on GitHub every 6 hours (free in a public repo). It reads sale news from
 Google News for the brands and countries Kashkha offers, keeps the headlines
 about real sales, and writes deals.json, which the app reads.
-It needs no keys: GitHub Models is called with the workflow's own token.
-If GitHub Models can't answer, a word filter picks the headlines instead.
+It needs no keys. A word filter keeps headlines about sales in the Arab world;
+the app then asks your own free Gemini (Flash-Lite) which ones are real deals.
 """
 import hashlib
 import json
@@ -21,7 +21,6 @@ from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 
 REPO = os.environ.get('GITHUB_REPOSITORY', 'myspending/kashkha')
-TOKEN = os.environ.get('GITHUB_TOKEN', '')
 KEEP_DAYS = 21          # how long a deal stays in the list
 MAX_ITEMS = 200
 MAX_ASK = 90            # headlines checked by the AI per run
@@ -66,10 +65,23 @@ STORE_Q_EN = '(fashion OR clothes OR clothing OR mall OR malls OR stores OR bran
 STORE_Q_AR = '(ملابس OR الملابس OR أزياء OR مول OR المولات OR المحلات OR الماركات)'
 GROUPS = [['Zara', 'Bershka', 'Pull&Bear'], ['Massimo Dutti', 'Stradivarius', 'Mango'], ['LC Waikiki', 'DeFacto', 'Max'],
           ['Centrepoint', 'Splash', 'H&M'], ['Nike', 'Adidas', 'Uniqlo']]
-# (country, edition, brand-group searches?, add the country's words to the search?)
-PLAN = [('Egypt', 'EG:ar', True, False), ('Saudi Arabia', 'SA:ar', True, False), ('UAE', 'AE:en', True, True), ('UAE', 'AE:ar', False, True),
-        ('Bahrain', 'AE:en', False, True), ('Kuwait', 'AE:en', False, True), ('Qatar', 'AE:en', False, True),
-        ('Iraq', 'AE:ar', False, True), ('Jordan', 'AE:ar', False, True), ('Bahrain', 'AE:ar', False, True), ('Kuwait', 'AE:ar', False, True)]
+# (country, edition, brand-group searches?, add the country's words?) - Google ignores place words in long OR
+# searches, so most searches are per edition, plus a short one per smaller country
+PLAN = [('Egypt', 'EG:ar', True, False), ('Saudi Arabia', 'SA:ar', False, False), ('UAE', 'AE:ar', False, False), ('UAE', 'AE:en', True, False)]
+SHORT = [('Iraq', 'AE:ar', 'تخفيضات ملابس العراق'), ('Iraq', 'AE:ar', 'عروض ملابس بغداد'), ('Bahrain', 'AE:en', 'Bahrain sale mall'),
+         ('Bahrain', 'AE:ar', 'تخفيضات البحرين'), ('Kuwait', 'AE:ar', 'تخفيضات الكويت'), ('Qatar', 'AE:en', 'Qatar sale mall'),
+         ('Jordan', 'AE:ar', 'تخفيضات الأردن'), ('UAE', 'AE:en', 'Dubai Shopping Festival sale')]
+# news sites and the country they write about (for headlines that don't name a place)
+SOURCES = {'Egypt': ['اليوم السابع', 'مصراوي', 'الأهرام', 'بوابة الأهرام', 'المصري اليوم', 'الوطن', 'صدى البلد', 'الشروق', 'القاهرة 24', 'البوابة نيوز',
+                     'الدستور', 'فيتو', 'مصر تايمز', 'أهل مصر', 'الفجر', 'Ahram Online', 'Egypt Independent', 'Daily News Egypt', 'Egyptian Streets'],
+           'UAE': ['البيان', 'الخليج', 'الإمارات اليوم', 'الاتحاد', 'Gulf News', 'Khaleej Times', 'The National', "What's On", 'Time Out Dubai', 'Lovin Dubai', 'Emirates 24|7'],
+           'Saudi Arabia': ['عكاظ', 'الرياض', 'سبق', 'المدينة', 'اليوم', 'الوطن السعودية', 'Arab News', 'Saudi Gazette'],
+           'Bahrain': ['أخبار الخليج', 'الأيام', 'البلاد', 'GDN Online', 'Daily Tribune', 'News of Bahrain'],
+           'Kuwait': ['القبس', 'الأنباء', 'الراي', 'Arab Times', 'Kuwait Times'], 'Qatar': ['الراية', 'الشرق', 'الوطن القطرية', 'The Peninsula', 'Gulf Times'],
+           'Iraq': ['السومرية', 'شفق نيوز', 'المدى', 'بغداد اليوم', 'Rudaw', 'Kurdistan24', 'Shafaq News'], 'Jordan': ['الغد', 'الرأي', 'عمون', 'Jordan Times']}
+EDITION_HOME = {'EG:ar': 'Egypt', 'SA:ar': 'Saudi Arabia'}
+PLACE_EN = re.compile(r"\b(uae|dubai|abu dhabi|sharjah|ajman|emirates|bahrain|manama|kuwait|qatar|doha|saudi|riyadh|jeddah|ksa|egypt|cairo|"
+                      r"alexandria|iraq|baghdad|erbil|basra|jordan|amman|gcc|gulf|middle east|mena|dsf)\b", re.I)
 
 SALE_EN = re.compile(r"\b(sale|sales|discounts?|discounted|offers?|deals?|clearance|promos?|promotions?|markdowns?|black friday|white friday|"
                      r"cyber monday|shopping festival|dsf|bogo|buy one get one)\b|\d+\s?%|%\s?off", re.I)
@@ -153,7 +165,7 @@ def quote(w):
 
 
 def queries():
-    """(country, edition, search) for every search this run makes, about 35."""
+    """(country, edition, search) for every search this run makes, about 20."""
     for country, edition, groups, add_place in PLAN:
         lang = ED[edition][0]
         _, en, ar = COUNTRIES[country]
@@ -167,6 +179,16 @@ def queries():
             every = [names(b) for b in BRANDS]
             yield country, edition, '(' + ' OR '.join(quote(n) for n in every) + ') ' + sale + place + ' when:14d'
         yield country, edition, event + ' ' + store + place + ' when:14d'
+    for country, edition, q in SHORT:
+        yield country, edition, q + ' when:14d'
+
+
+def source_country(src):
+    s2 = norm(src)
+    for country, names in SOURCES.items():
+        if any(norm(n).strip() and norm(n).strip() == s2.strip() for n in names):
+            return country
+    return ''
 
 
 def parse_rss(data):
@@ -194,7 +216,14 @@ def collect(now, stats):
     for country, edition, q in queries():
         url = rss_url(q, edition)
         try:
-            items = parse_rss(get(url))
+            try:
+                data = get(url)
+            except urllib.error.HTTPError as e:
+                if e.code not in (429, 503):
+                    raise
+                time.sleep(12)
+                data = get(url)
+            items = parse_rss(data)
             stats['ok'] += 1
         except (urllib.error.URLError, ET.ParseError, TimeoutError, ValueError, OSError) as e:
             stats['failed'].append('%s %s: %s' % (country, edition, str(getattr(e, 'code', '') or e)[:60]))
@@ -210,95 +239,19 @@ def collect(now, stats):
             if k in seen:
                 continue
             seen[k] = True
-            found.append({'id': k, 't': x['t'], 's': x['s'], 'd': x['when'].strftime('%Y-%m-%d'), 'c': country_in(x['t'], country), 'url': x['url'], 'b': brands_in(x['t'])})
-        time.sleep(1.2)
-    # keep headlines that talk about a sale, at one of the brands or at clothing shops and malls, and aren't company news
-    return [x for x in found if is_sale(x['t']) and (x['b'] or is_store(x['t'])) and not not_deal(x['t'])]
+            place = country_in(x['t'], '') or source_country(x['s']) or EDITION_HOME.get(edition, '')
+            found.append({'id': k, 't': x['t'], 's': x['s'], 'd': x['when'].strftime('%Y-%m-%d'), 'c': place, 'url': x['url'], 'b': brands_in(x['t']),
+                          'ar': bool(re.search('[\u0600-\u06FF]', x['t']))})
+        time.sleep(2)
+    # keep headlines about a sale, at one of the brands or at clothing shops and malls, that aren't company news;
+    # an English headline must also name a place in the Arab world (English results are mostly US and UK news)
+    return [x for x in found if is_sale(x['t']) and (x['b'] or is_store(x['t'])) and not not_deal(x['t'])
+            and (x['ar'] or PLACE_EN.search(x['t']) or x['c'] in ('Egypt', 'UAE', 'Saudi Arabia', 'Bahrain', 'Kuwait', 'Qatar', 'Iraq', 'Jordan') and x['s'] and source_country(x['s']))]
 
 
 def not_deal(text):
     t = norm(text)
     return bool(NOT_DEAL.search(text)) or any(norm(w).strip() in t for w in NOT_DEAL_AR)
-
-
-# ---------- GitHub Models ----------
-PREFER = ['openai/gpt-4.1-mini', 'openai/gpt-4o-mini', 'openai/gpt-4.1-nano', 'openai/gpt-5-mini', 'openai/gpt-5-nano',
-          'meta/llama-4-maverick-17b-128e-instruct-fp8', 'mistral-ai/mistral-small-2503']
-
-
-def models():
-    try:
-        cat = json.loads(get('https://models.github.ai/catalog/models', headers={'Authorization': 'Bearer ' + TOKEN, 'Accept': 'application/json'}))
-        ids = [m.get('id', '') for m in cat if isinstance(m, dict)]
-        have = [m for m in PREFER if m in ids]
-        return have + [m for m in ids if m.startswith('openai/') and 'mini' in m and m not in have][:2] or PREFER
-    except Exception:  # noqa: BLE001 - the catalog is only a hint
-        return PREFER
-
-
-def chat(model, system, user):
-    body = {'model': model, 'messages': [{'role': 'system', 'content': system}, {'role': 'user', 'content': user}],
-            'temperature': 0.1, 'max_tokens': 3500, 'response_format': {'type': 'json_object'}}
-    if re.search(r'gpt-5|/o\d', model):
-        body.pop('temperature')
-        body['max_completion_tokens'] = body.pop('max_tokens')
-    req = urllib.request.Request('https://models.github.ai/inference/chat/completions', data=json.dumps(body).encode(), method='POST',
-                                 headers={'Authorization': 'Bearer ' + TOKEN, 'Content-Type': 'application/json', 'Accept': 'application/json', 'User-Agent': UA})
-    with urllib.request.urlopen(req, timeout=120) as r:
-        raw, status, where = r.read().decode('utf-8', 'replace'), r.status, r.geturl()
-    if not raw.strip():
-        raise RuntimeError('empty answer, HTTP %s from %s' % (status, where[:80]))
-    try:
-        msg = json.loads(raw)['choices'][0]['message']
-    except (ValueError, KeyError, IndexError, TypeError):
-        raise RuntimeError('unexpected answer, HTTP %s: %s' % (status, raw[:160]))
-    return msg.get('content') or ''
-
-
-def as_json(text):
-    """The JSON object in a model's answer, also when it's wrapped in ``` fences or has words around it."""
-    t = re.sub(r'^```(?:json)?\s*|\s*```$', '', (text or '').strip())
-    try:
-        return json.loads(t)
-    except ValueError:
-        a, b = t.find('{'), t.rfind('}')
-        if a >= 0 and b > a:
-            return json.loads(t[a:b + 1])
-        raise RuntimeError('answer was not JSON: ' + t[:120])
-
-
-SYSTEM = 'You read news headlines about shops and pick only real, current sales or offers at clothing and shoe stores. Never invent anything: use only what a headline says.'
-
-
-def ask_ai(batch, today):
-    lines = '\n'.join(json.dumps({'i': i, 't': x['t'], 's': x['s'], 'd': x['d'], 'c': x['c']}, ensure_ascii=False) for i, x in enumerate(batch))
-    user = f'''Today is {today}. Below are news headlines, one JSON object per line: i (number), t (headline), s (news site), d (date), c (country it was found for).
-Answer only with JSON: {{"deals":[{{"i":0,"brands":["Zara"],"country":"Egypt","title":"","discount":"","ends":""}}]}}
-Rules:
-- Keep a headline only if it announces or describes a sale, discount, offer or sale season at a clothing, shoe or sportswear store or brand, or at a mall or shopping festival. Skip company results, store openings or closings, court cases, new collections without a discount, and anything that isn't about shopping.
-- Skip a sale the headline says has already ended before today.
-- Skip a sale in another country (for example a US or UK store, website or mall). Keep it only if it is in, or clearly for shoppers in, one of the countries below.
-- brands: only names from this list that the headline mentions: {", ".join(BRANDS)}. Otherwise [].
-- country: where the sale is, one of: {", ".join(COUNTRIES)}. Use c when the headline doesn't name a country.
-- title: a short English description of the offer, at most 70 characters, without the brand name at the start. Example: "Winter sale, up to 50% off in all stores".
-- discount: like "up to 50%", "30%" or "buy 1 get 1"; "" if the headline gives none.
-- ends: the end date if the headline gives one, like "31 Dec"; else "".
-Headlines:
-{lines}'''
-    tries = []
-    for m in models():
-        try:
-            data = as_json(chat(m, SYSTEM, user))
-            return m, data.get('deals') or []
-        except urllib.error.HTTPError as e:
-            tries.append('%s: HTTP %s %s' % (m, e.code, e.read()[:160].decode('utf-8', 'replace')))
-            if e.code in (401, 403, 429):
-                break          # no access, or the free limit for now: don't try the others
-        except Exception as e:  # noqa: BLE001 - a bad answer: try the next model
-            tries.append('%s: %s' % (m, str(e)[:200]))
-        if len(tries) >= 3:
-            break
-    raise RuntimeError(' | '.join(tries) or 'no model answered')
 
 
 def previous():
@@ -315,10 +268,9 @@ def clean(s, n):
 
 def main(out_path):
     now = datetime.now(timezone.utc)
-    stats = {'queries': 0, 'ok': 0, 'failed': [], 'headlines': 0, 'candidates': 0, 'asked': 0, 'accepted': 0, 'ai': ''}
+    stats = {'queries': 0, 'ok': 0, 'failed': [], 'headlines': 0, 'candidates': 0, 'accepted': 0}
     prev = previous()
-    old = [x for x in prev.get('items', []) if isinstance(x, dict) and x.get('id')]
-    skip = set(prev.get('skip', []))
+    old = [x for x in prev.get('items', []) if isinstance(x, dict) and x.get('id') and 'ai' not in x]   # 'ai' marks the first, unfiltered runs
     cands = collect(now, stats)
     stats['candidates'] = len(cands)
     if stats['ok'] == 0 and old:
@@ -327,42 +279,14 @@ def main(out_path):
         prev['stats'] = stats
         write(out_path, prev)
         return
-    known = {x['id'] for x in old if x.get('ai')} | skip
-    todo = sorted([x for x in cands if x['id'] not in known], key=lambda x: x['d'], reverse=True)[:MAX_ASK]
-    new, model = [], ''
-    try:
-        for b in range(0, len(todo), 45):
-            batch = todo[b:b + 45]
-            model, picks = ask_ai(batch, now.strftime('%Y-%m-%d'))
-            stats['asked'] += len(batch)
-            kept = set()
-            for p in picks:
-                if not isinstance(p, dict) or not isinstance(p.get('i'), int) or not 0 <= p['i'] < len(batch):
-                    continue
-                x = batch[p['i']]
-                kept.add(x['id'])
-                brands = [b2 for b2 in (p.get('brands') or []) if b2 in BRANDS] or x['b']
-                country = p.get('country') if p.get('country') in COUNTRIES else x['c']
-                new.append({'id': x['id'], 'brands': brands, 'country': country, 'title': clean(p.get('title') or x['t'], 90),
-                            'orig': clean(x['t'], 200), 'discount': clean(p.get('discount'), 24), 'ends': clean(p.get('ends'), 24),
-                            'url': x['url'], 'source': clean(x['s'], 60), 'date': x['d'], 'ai': True})
-            skip |= {x['id'] for x in batch if x['id'] not in kept}
-        stats['ai'] = model
-    except Exception as e:  # noqa: BLE001 - no AI this time: the word filter decides
-        stats['ai'] = 'none: ' + str(e)[:200]
-        done = {x['id'] for x in new}
-        for x in todo:
-            if x['id'] in done:
-                continue
-            new.append({'id': x['id'], 'brands': x['b'], 'country': x['c'], 'title': clean(x['t'], 90), 'orig': clean(x['t'], 200),
-                        'discount': discount_in(x['t']), 'ends': '', 'url': x['url'], 'source': clean(x['s'], 60), 'date': x['d'], 'ai': False})
+    new = [{'id': x['id'], 'brands': x['b'], 'country': x['c'], 'title': clean(x['t'], 200), 'orig': clean(x['t'], 200),
+            'discount': discount_in(x['t']), 'ends': '', 'url': x['url'], 'source': clean(x['s'], 60), 'date': x['d']} for x in cands]
     stats['accepted'] = len(new)
     cutoff = (now - timedelta(days=KEEP_DAYS)).strftime('%Y-%m-%d')
     ids = {x['id'] for x in new}
-    items = new + [x for x in old if x['id'] not in ids and x['id'] not in skip and x.get('date', '') >= cutoff]
-    items.sort(key=lambda x: (x.get('date', ''), x.get('ai', False)), reverse=True)
-    write(out_path, {'v': 1, 'updated': now.strftime('%Y-%m-%dT%H:%M:%SZ'), 'every': 6, 'stats': stats,
-                     'items': items[:MAX_ITEMS], 'skip': sorted(skip)[-1500:]})
+    items = new + [x for x in old if x['id'] not in ids and x.get('date', '') >= cutoff]
+    items.sort(key=lambda x: x.get('date', ''), reverse=True)
+    write(out_path, {'v': 2, 'updated': now.strftime('%Y-%m-%dT%H:%M:%SZ'), 'every': 6, 'stats': stats, 'items': items[:MAX_ITEMS]})
 
 
 def write(path, data):
@@ -370,8 +294,7 @@ def write(path, data):
     with open(path, 'w', encoding='utf-8') as f:
         json.dump(data, f, ensure_ascii=False, separators=(',', ':'))
     s = data.get('stats', {})
-    print('queries %s/%s, headlines %s, candidates %s, asked %s, kept %s, ai %s, items %s' % (
-        s.get('ok'), s.get('queries'), s.get('headlines'), s.get('candidates'), s.get('asked'), s.get('accepted'), s.get('ai'), len(data.get('items', []))))
+    print('queries %s/%s, headlines %s, candidates %s, items %s' % (s.get('ok'), s.get('queries'), s.get('headlines'), s.get('candidates'), len(data.get('items', []))))
     for f in s.get('failed', [])[:10]:
         print('failed:', f)
 
