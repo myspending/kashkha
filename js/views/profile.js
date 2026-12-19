@@ -3,7 +3,7 @@ import { $, esc, ic, ACT, toast, confirmSheet, plural, on } from '../util.js';
 import { S, saveSettings, exportAll, importAll, eraseAll, blobURL, delBlob, warmImages } from '../store.js';
 import { allLooks } from '../engine.js';
 import { COLORS } from '../palette.js';
-import { PROVIDERS, usage, test, timeOf, geminiModels, bestGemini, saveAI } from '../ai.js';
+import { PROVIDERS, usage, conf, test, timeOf, geminiModels, bestGemini, bestLite, saveAI } from '../ai.js';
 import { pickFiles } from './add.js';
 import { download } from './look.js';
 import { resetToday } from './today.js';
@@ -17,15 +17,27 @@ const P = { open: {}, testing: {}, testMsg: {} };
 const swatches = (sel, act) => `<div class="swatches">${COLORS.filter(c => c.key !== 'multi').map(c => `<button class="swc ${sel.includes(c.key) ? 'on' : ''}" style="background:${c.hex}" data-act="${act}" data-v="${c.key}" aria-label="${c.name}" title="${c.name}"></button>`).join('')}</div>`;
 const section = (title, inner, id = '') => `<div class="h3"${id ? ` id="${id}"` : ''}>${title}</div>${inner}`;
 
+const pretty = m => !m ? 'None' : m === 'gemini-helium' ? 'Helium' : m === 'gemini-flash-lite-latest' ? 'Flash-Lite' : m === 'gemini-flash-latest' ? 'Flash' : m.replace(/^gemini-/, '').replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase()).replace('Flash Lite', 'Flash-Lite');
+function meterHTML(u, extra = '') {
+  const pct = Math.round(100 * u.left / u.limit);
+  return `<div class="meter"><i class="${pct < 20 ? 'low' : pct < 50 ? 'mid' : ''}" style="width:${pct}%"></i></div><div class="meta"><span><b style="color:var(--text)">${u.left}</b> of ${u.limit} free left${extra}</span><span>${u.fullUntil ? 'full until ' + timeOf(u.fullUntil) : u.resetAt ? 'resets ' + timeOf(u.resetAt) : ''}</span></div>`;
+}
+function liteHTML() {
+  const g = S.settings.ai.gemini;
+  if (!g.backup) return '<p class="help">No backup model: when the main one is full, the next AI in your list is used.</p>';
+  const lu = usage('gemini-lite');
+  return `<div class="meta" style="margin-top:12px"><span><b style="color:var(--text)">Backup: ${esc(pretty(g.backup))}</b></span><span>used when ${esc(pretty(g.model))} is full</span></div>${meterHTML(lu)}`;
+}
 function aiCard(p, i, n) {
   const cfg = S.settings.ai[p], Pr = PROVIDERS[p], u = usage(p);
+  const liteOK = p === 'gemini' && cfg.backup && !usage('gemini-lite').full;
   const pill = !cfg.key ? '<span class="pill off">Not set</span>'
+    : u.fullUntil && liteOK ? '<span class="pill ok">Using Flash-Lite</span>'
     : u.fullUntil ? `<span class="pill warn">Full until ${timeOf(u.fullUntil)}</span>`
       : u.err && u.err !== 'full' ? '<span class="pill warn">Check key</span>'
         : Pr.free && u.left === 0 ? '<span class="pill warn">Your daily limit</span>' : '<span class="pill ok">Ready</span>';
-  const pct = Pr.free ? Math.round(100 * u.left / u.limit) : 100;
   const meter = Pr.free
-    ? `<div class="meter"><i class="${pct < 20 ? 'low' : pct < 50 ? 'mid' : ''}" style="width:${pct}%"></i></div><div class="meta"><span><b style="color:var(--text)">${u.left}</b> of ${u.limit} free requests left</span><span>${u.resetAt ? 'resets ' + timeOf(u.resetAt) : ''}</span></div>`
+    ? (p === 'gemini' ? `<div class="meta" style="margin-top:8px"><span><b style="color:var(--text)">Main: ${esc(pretty(cfg.model))}</b></span></div>` : '') + meterHTML(u) + (p === 'gemini' ? liteHTML() : '')
     : `<div class="meta"><span>Paid per use · ${plural(u.used, 'request')} today</span><span>${u.total ? plural(u.total, 'request') + ' in all' : ''}</span></div>`;
   const open = P.open[p];
   const models = p === 'gemini' && S.cache.geminiModels && S.cache.geminiModels.length ? [...new Set([cfg.model, ...S.cache.geminiModels])] : [...new Set([cfg.model, ...Pr.models])];
@@ -41,6 +53,9 @@ function aiCard(p, i, n) {
         <label class="field" style="margin:0"><span>Model</span><select class="inp" data-model="${p}">${models.map(m => `<option ${m === cfg.model ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select></label>
         ${Pr.free ? `<label class="field" style="margin:0"><span>Free per day</span><input class="inp" type="number" inputmode="numeric" min="1" max="5000" data-limit="${p}" value="${esc(cfg.limit)}"></label>` : '<span></span>'}
       </div>
+      ${p === 'gemini' ? `<div class="kv" style="margin-top:10px">
+        <label class="field" style="margin:0"><span>Backup model</span><select class="inp" data-backup>${[...new Set(['', cfg.backup, ...((S.cache.geminiModels || []).filter(m => /lite/.test(m))), ...PROVIDERS['gemini-lite'].models])].map(m => `<option value="${esc(m)}" ${m === (cfg.backup || '') ? 'selected' : ''}>${m ? esc(m) : 'None'}</option>`).join('')}</select></label>
+        <label class="field" style="margin:0"><span>Backup per day</span><input class="inp" type="number" inputmode="numeric" min="1" max="5000" data-blimit value="${esc(cfg.backupLimit || 500)}"></label></div>` : ''}
       <p class="help">${esc(Pr.limitNote)}.</p>
       <div class="acts" style="margin-top:10px"><button class="btn sm press" data-act="aiTest" data-p="${p}">${P.testing[p] ? '<span class="spin" style="width:16px;height:16px;border-width:2px;border-color:rgba(255,255,255,.3);border-top-color:currentColor"></span>Testing…' : 'Save and test'}</button>${cfg.key ? `<button class="btn sec sm" data-act="aiRemove" data-p="${p}">Remove</button>` : ''}</div>
       ${P.testMsg[p] ? `<p class="help" style="color:${P.testMsg[p].ok ? 'var(--good)' : 'var(--warn)'};font-weight:600">${esc(P.testMsg[p].msg)}</p>` : ''}
@@ -49,7 +64,7 @@ function aiCard(p, i, n) {
   </div>`;
 }
 function keyHelp(p) {
-  if (p === 'gemini') return `<ol class="help"><li>Open <a class="link" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> and sign in with Google.</li><li>Tap <b>Create API key</b>, then copy it.</li><li>Paste it above and tap Save and test.</li></ol><p class="help">No card needed. On the free plan Google may use what you send to improve its products. The real daily number is under Rate limits in AI Studio: put it in “Free per day”.</p>`;
+  if (p === 'gemini') return `<ol class="help"><li>Open <a class="link" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> and sign in with Google.</li><li>Tap <b>Create API key</b>, then copy it. Close any “upgrade” window: never choose a plan or tap “Set up billing”.</li><li>Paste it above and tap Save and test.</li></ol><p class="help">Free, no card. Kashkha uses Helium (about 20 a day), then Flash-Lite (about 500 a day). On the free plan Google may use what you send to improve its products.</p>`;
   if (p === 'github') return `<ol class="help"><li>Sign in at <a class="link" href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">github.com › Settings › Fine-grained tokens</a>.</li><li>Name it “Kashkha”, pick an expiry date.</li><li>Under <b>Permissions</b>, add <b>Models</b> and set it to <b>Read-only</b>. Nothing else.</li><li>Tap <b>Generate token</b>, copy it, paste it above.</li></ol><p class="help">Free with any GitHub account. If the test says it can’t reach GitHub from the app, keep Gemini first.</p>`;
   return `<ol class="help"><li>Open <a class="link" href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">console.anthropic.com › API keys</a>.</li><li>Create a key and add some credit (you pay per use, a few cents a day at most here).</li><li>Paste it above.</li></ol><p class="help">A Claude.ai subscription (Pro) doesn’t include this: the API is billed separately.</p>`;
 }
@@ -111,7 +126,9 @@ export async function mount(el, args = {}) {
   notes.addEventListener('input', () => { st.style.notes = notes.value; saveSettings(); });
   el.addEventListener('change', e => {
     const t = e.target;
-    if (t.dataset.model) { st.ai[t.dataset.model].model = t.value; saveAI(); }
+    if (t.dataset.model) { st.ai[t.dataset.model].model = t.value; if (t.dataset.model === 'gemini') st.ai.gemini.picked = true; saveAI(); app.render({ same: true }); }
+    if (t.dataset.backup !== undefined) { st.ai.gemini.backup = t.value; saveAI(); app.render({ same: true }); }
+    if (t.dataset.blimit !== undefined) { st.ai.gemini.backupLimit = Math.max(1, Math.min(5000, parseInt(t.value, 10) || 500)); saveAI(); app.render({ same: true }); }
     if (t.dataset.limit) { st.ai[t.dataset.limit].limit = Math.max(1, Math.min(5000, parseInt(t.value, 10) || 1)); saveAI(); app.render({ same: true }); }
   });
   el.addEventListener('input', e => { const t = e.target; if (t.dataset.key) { st.ai[t.dataset.key].key = t.value.trim(); P.testMsg[t.dataset.key] = null; saveSettings(); } });
@@ -144,6 +161,7 @@ ACT.aiTest = async el => {
       S.cache.geminiModels = await geminiModels();
       const best = bestGemini(S.cache.geminiModels, cfg.model);
       if (best !== cfg.model) { cfg.model = best; saveSettings(true); }
+      if (cfg.backup) { const lite = bestLite(S.cache.geminiModels, cfg.backup); if (lite !== cfg.backup) { cfg.backup = lite; saveSettings(true); } }
     } catch (e) { /* the test below says what's wrong */ }
   }
   const r = await test(p);

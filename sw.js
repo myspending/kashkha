@@ -1,7 +1,7 @@
 /* Kashkha · works offline. Made by tools/release.py: don't edit the list by hand. */
-const VERSION = '1.0.0';
+const VERSION = '1.0.1';
 const RELEASED = '2026-12-19';
-const NOTES = 'First version: Today, Closet, Looks, Stylist, Shopping, try-on and three AIs.';
+const NOTES = 'Uses Gemini Helium, Google’s newest free model|Flash-Lite takes over when Helium is full (about 500 more free a day)|Deal search is now free with Gemini';
 const CACHE = 'kashkha-' + VERSION;
 const FILES = [
   "./",
