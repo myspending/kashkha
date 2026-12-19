@@ -8,7 +8,7 @@ import { TYPES, PATTERNS } from './engine.js';
 export const PROVIDERS = {
   gemini: {
     name: 'Gemini', by: 'Google', color: 'linear-gradient(135deg,#4285F4,#9B72CB 55%,#D96570)', letter: 'G',
-    free: true, vision: true, search: true, keyHint: 'AIza…', keyUrl: 'https://aistudio.google.com/apikey',
+    free: true, vision: true, search: true, keyHint: 'AQ.… (or AIza…)', keyUrl: 'https://aistudio.google.com/api-keys',
     models: ['gemini-helium', 'gemini-4-hydrogen', 'gemini-flash-latest'],
     limitNote: 'Google doesn’t publish the free number. AI Studio shows it under Rate limits (about 20 a day)', resets: 'pacific',
   },
