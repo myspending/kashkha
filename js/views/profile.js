@@ -1,6 +1,7 @@
 /* Kashkha · Profile: your style, theme, AI keys and limits, weather, deals, data, updates */
 import { $, esc, ic, ACT, toast, confirmSheet, plural, on } from '../util.js';
-import { S, saveSettings, exportAll, importAll, eraseAll, blobURL, delBlob, warmImages } from '../store.js';
+import { S, saveSettings, exportAll, importAll, eraseAll, blobURL, delBlob, warmImages, BRANDS, COUNTRIES } from '../store.js';
+export { BRANDS, COUNTRIES };
 import { allLooks } from '../engine.js';
 import { COLORS } from '../palette.js';
 import { PROVIDERS, usage, conf, test, timeOf, geminiModels, bestGemini, bestLite, saveAI } from '../ai.js';
@@ -11,8 +12,6 @@ import { app, applyTheme, VERSION } from '../app.js';
 import { hasPin, askPin, createPin } from './pin.js';
 
 export const VIBES = ['Minimal', 'Smart casual', 'Classic', 'Streetwear', 'Sporty', 'Bold colour'];
-export const BRANDS = ['Zara', 'H&M', 'Bershka', 'Pull&Bear', 'Massimo Dutti', 'Stradivarius', 'Mango', 'LC Waikiki', 'DeFacto', 'Max', 'Splash', 'Centrepoint', 'Nike', 'Adidas', 'Uniqlo'];
-export const COUNTRIES = ['Egypt', 'Iraq', 'Bahrain', 'UAE', 'Saudi Arabia', 'Kuwait', 'Qatar', 'Jordan'];
 const P = { open: {}, testing: {}, testMsg: {} };
 
 const swatches = (sel, act) => `<div class="swatches">${COLORS.filter(c => c.key !== 'multi').map(c => `<button class="swc ${sel.includes(c.key) ? 'on' : ''}" style="background:${c.hex}" data-act="${act}" data-v="${c.key}" aria-label="${c.name}" title="${c.name}"></button>`).join('')}</div>`;
@@ -49,7 +48,7 @@ function aiCard(p, i, n) {
     ${u.err && u.err !== 'full' && cfg.key ? `<p class="help" style="color:var(--warn)">${esc(u.err)}</p>` : ''}
     ${!(open || !cfg.key) && P.testMsg[p] && P.testMsg[p].ok && P.testMsg[p].msg !== 'Connected' ? `<p class="help" style="color:var(--good);font-weight:600">${esc(P.testMsg[p].msg)}</p>` : ''}
     ${open || !cfg.key ? `
-      <label class="field"><span>${p === 'github' ? 'Token' : 'API key'}</span><input class="inp" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" data-key="${p}" value="${esc(cfg.key)}" placeholder="${Pr.keyHint}"></label>
+      <label class="field"><span>API key</span><input class="inp" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" data-key="${p}" value="${esc(cfg.key)}" placeholder="${Pr.keyHint}"></label>
       <div class="kv" style="margin-top:10px">
         <label class="field" style="margin:0"><span>Model</span><select class="inp" data-model="${p}">${models.map(m => `<option ${m === cfg.model ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select></label>
         ${Pr.free ? `<label class="field" style="margin:0"><span>Free per day</span><input class="inp" type="number" inputmode="numeric" min="1" max="5000" data-limit="${p}" value="${esc(cfg.limit)}"></label>` : '<span></span>'}
@@ -60,13 +59,12 @@ function aiCard(p, i, n) {
       <p class="help">${esc(Pr.limitNote)}.</p>
       <div class="acts" style="margin-top:10px"><button class="btn sm press" data-act="aiTest" data-p="${p}">${P.testing[p] ? '<span class="spin" style="width:16px;height:16px;border-width:2px;border-color:rgba(255,255,255,.3);border-top-color:currentColor"></span>Testing…' : 'Save and test'}</button>${cfg.key ? `<button class="btn sec sm" data-act="aiRemove" data-p="${p}">Remove</button>` : ''}</div>
       ${P.testMsg[p] ? `<p class="help" style="color:${P.testMsg[p].ok ? 'var(--good)' : 'var(--warn)'};font-weight:600">${esc(P.testMsg[p].msg)}</p>` : ''}
-      <details style="margin-top:10px"><summary class="link" style="cursor:pointer">How to get ${Pr.free ? 'a free' : 'a'} ${p === 'github' ? 'token' : 'key'}</summary>${keyHelp(p)}</details>`
+      <details style="margin-top:10px"><summary class="link" style="cursor:pointer">How to get ${Pr.free ? 'a free' : 'a'} key</summary>${keyHelp(p)}</details>`
     : `<div class="tlinks" style="justify-content:flex-start;margin-top:8px"><button data-act="aiOpen" data-p="${p}">${ic('key', 15, 2)}Key, model and limit</button></div>`}
   </div>`;
 }
 function keyHelp(p) {
   if (p === 'gemini') return `<ol class="help"><li>Open <a class="link" href="https://aistudio.google.com/api-keys" target="_blank" rel="noopener">aistudio.google.com/api-keys</a> and sign in with Google. Close any “upgrade” window: never choose a plan or tap “Set up billing”.</li><li>Open your key (or tap <b>Create API key</b>), then tap <b>Copy key</b>. The list shows it shortened, so copy it from the key itself. New keys start with <b>AQ.</b></li><li>Paste it above and tap Save and test.</li></ol><p class="help">Free, no card. Kashkha uses Helium (about 20 a day), then Flash-Lite (about 500 a day). On the free plan Google may use what you send to improve its products.</p>`;
-  if (p === 'github') return `<ol class="help"><li>Sign in at <a class="link" href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">github.com › Settings › Fine-grained tokens</a>.</li><li>Name it “Kashkha”, pick an expiry date.</li><li>Under <b>Permissions</b>, add <b>Models</b> and set it to <b>Read-only</b>. Nothing else.</li><li>Tap <b>Generate token</b>, copy it, paste it above.</li></ol><p class="help">Free with any GitHub account. If the test says it can’t reach GitHub from the app, keep Gemini first.</p>`;
   return `<ol class="help"><li>Open <a class="link" href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">console.anthropic.com › API keys</a>.</li><li>Create a key and add some credit (you pay per use, a few cents a day at most here).</li><li>Paste it above.</li></ol><p class="help">A Claude.ai subscription (Pro) doesn’t include this: the API is billed separately.</p>`;
 }
 
@@ -94,7 +92,7 @@ export function render(args = {}) {
   ${section('AI', `<p class="help" style="margin-top:0">Kashkha uses AI to name your clothes, pick the day’s look and chat. Your keys stay on this iPhone. They’re never in backups.</p>
     <div class="group"><div class="row"><span class="ri">${ic('refresh', 18, 2)}</span><span class="rt"><b>Switch automatically</b><small>When one is out of free requests or can’t answer, use the next</small></span><button class="sw ${a.auto ? 'on' : ''}" data-act="aiAuto" role="switch" aria-checked="${a.auto}" aria-label="Switch automatically"></button></div></div>
     ${a.order.map((p, i) => aiCard(p, i, a.order.length)).join('')}
-    <p class="help">The meters count Kashkha’s own requests. If Google or GitHub say the limit is reached sooner, the AI is marked full until it resets.</p>`, 'ai')}
+    <p class="help">The meters count Kashkha’s own requests. If Google says the limit is reached sooner, the AI is marked full until it resets.</p>`, 'ai')}
 
   ${section('Weather', `<div class="group"><button class="row press" data-act="weather"><span class="ri">${ic('sun', 18, 2)}</span><span class="rt"><b>${esc(st.weather.name)}</b><small>Used to choose warm or light pieces</small></span>${ic('chev', 18, 2, 'chev')}</button></div>`)}
 

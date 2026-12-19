@@ -44,7 +44,7 @@ function msgHTML(m) {
 function welcome() {
   const name = S.settings.name ? ', ' + esc(S.settings.name) : '';
   if (!anyAI()) return `<div class="msg ai">Hi${name}! I’m Kash, your stylist. Connect a free AI and I’ll chat about your clothes: where you’re going, what goes with what, what to buy.\n\nThe quick buttons below already work without it.</div>
-    <div class="clook" style="width:100%"><b style="font:800 17px Bricolage">Connect a free AI</b><p class="help">Gemini and GitHub Models are free. Takes 2 minutes.</p><div class="ca"><button class="btn press" data-act="profile" data-to="ai">Set up AI</button></div></div>`;
+    <div class="clook" style="width:100%"><b style="font:800 17px Bricolage">Connect a free AI</b><p class="help">Gemini is free. Takes 2 minutes.</p><div class="ca"><button class="btn press" data-act="profile" data-to="ai">Set up AI</button></div></div>`;
   return `<div class="msg ai">Hi${name}! I’m Kash. Tell me where you’re going and I’ll dress you from your own closet. You can also send me a photo of something you want to buy.</div>`;
 }
 export function render() {

@@ -1,7 +1,7 @@
 /* Kashkha · works offline. Made by tools/release.py: don't edit the list by hand. */
-const VERSION = '1.0.5';
+const VERSION = '1.0.6';
 const RELEASED = '2026-12-19';
-const NOTES = 'Deals: honest message, Google stopped free web search for new keys|One news link per brand, for all your countries|Clearer limit messages: per minute, per day, or not in the free plan';
+const NOTES = 'Deals: sale news from the Arab world, collected every 6 hours and checked by your free Gemini|Removed GitHub Models: GitHub closed it in July';
 const CACHE = 'kashkha-' + VERSION;
 const FILES = [
   "./",
