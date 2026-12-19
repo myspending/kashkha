@@ -64,6 +64,9 @@ const P = {
   psun: 'M8 2v1.5M3.1 5.1l1 1M2 10h1.5M12.9 5.1l-1 1M5.5 11a3 3 0 1 1 5.6-1.5M9 20h9a3.5 3.5 0 0 0 .5-7 5 5 0 0 0-9.5 1A3 3 0 0 0 9 20z',
   wind: 'M3 8h11a3 3 0 1 0-3-3M3 16h15a3 3 0 1 1-3 3M3 12h18', snow: 'M12 3v18M5 7l14 10M19 7L5 17',
   fog: 'M4 10h16M3 14h18M6 18h12M7 6h10', storm: 'M7 15h10a4 4 0 0 0 .6-8A6 6 0 0 0 6 8a3.5 3.5 0 0 0 1 7zM12 14l-2 4h4l-2 4',
+  bulb: 'M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.6.5 1.1 1.3 1.1 2.2h5c0-.9.5-1.7 1.1-2.2A6 6 0 0 0 12 3z',
+  ccw: 'M4 12a8 8 0 1 0 2.5-5.8M4 4v5h5',
+  turn: 'M3.5 12c0 2.8 3.8 5 8.5 5s8.5-2.2 8.5-5-3.8-5-8.5-5M14.5 4.5 12 7l2.5 2.5',
   dots: 'M5 12h.01M12 12h.01M19 12h.01', lock: 'M6 11h12v10H6zM8 11V8a4 4 0 0 1 8 0v3',
 };
 export const ic = (name, size = 20, sw = 1.9, cls = '') => `<svg${cls ? ` class="${cls}"` : ''} width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${P[name] || P.info}"/></svg>`;

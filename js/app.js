@@ -11,7 +11,7 @@ import './views/item.js';
 import './views/look.js';
 import './views/add.js';
 
-export const VERSION = '1.0.8';
+export const VERSION = '1.0.9';
 const VIEWS = { today, closet, looks, stylist, profile, shop };
 const TABS = [['today', 'Today', 'today'], ['closet', 'Closet', 'closet'], ['add', '', 'plus'], ['looks', 'Looks', 'looks'], ['stylist', 'Stylist', 'stylist']];
 const ui = { tab: 'today', sub: null, args: {}, scroll: {} };
@@ -63,8 +63,9 @@ ACT.shop = el => push('shop', { tab: (el && el.dataset.tab) || 'missing' });
 
 /* ---------- theme ---------- */
 const mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
-/* the look (Bento, Liquid Glass, Noir, Editorial) and light or dark; colours for the status bar */
+/* the look (Lilac, Bento, Liquid Glass, Noir, Editorial) and light or dark; colours for the status bar */
 export const LOOKS = {
+  lilac: { name: 'Lilac', sub: 'Lavender; dark: black and gold', bar: ['#F6F4FD', '#0B0B0D'] },
   bento: { name: 'Bento', sub: 'Clean tiles', bar: ['#FFFFFF', '#0D0D0F'] },
   glass: { name: 'Liquid Glass', sub: 'See-through glass', bar: ['#EDF0F7', '#090B16'] },
   noir: { name: 'Noir', sub: 'Black and gold', bar: ['#F6F1E7', '#070707'] },
@@ -72,7 +73,7 @@ export const LOOKS = {
 };
 export function applyTheme() {
   const t = S.settings.theme === 'auto' ? (mq && mq.matches ? 'dark' : 'light') : S.settings.theme;
-  const look = LOOKS[S.settings.look] ? S.settings.look : 'bento';
+  const look = LOOKS[S.settings.look] ? S.settings.look : 'lilac';
   document.documentElement.setAttribute('data-theme', t);
   document.documentElement.setAttribute('data-look', look);
   const m = document.querySelector('meta[name="theme-color"]');

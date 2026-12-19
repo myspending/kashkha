@@ -1,7 +1,7 @@
 /* Kashkha · Today: one look a day from your own clothes, for the weather and where you're going */
-import { $, esc, ic, ACT, toast, dayKey, longDate, greeting, openSheet, sheetHead, topSheet } from '../util.js';
+import { $, esc, ic, ACT, toast, dayKey, longDate, greeting, openSheet, sheetHead, topSheet, daysBetween } from '../util.js';
 import { S, saveCache, logWear, unlogWear, wornOn, saveLook, deleteLook, savedLook, saveSettings, itemById } from '../store.js';
-import { OCCASIONS, context, generate, diverse, alternatives, rescore, fromIds, why, lookName, missingBasics, TYPE } from '../engine.js';
+import { OCCASIONS, context, generate, diverse, alternatives, rescore, fromIds, why, lookName, missingBasics, TYPE, allLooks } from '../engine.js';
 import { anyAI, pickLooks, activeAI } from '../ai.js';
 import { getWeather, describe, searchCity, hereNow } from '../weather.js';
 import { bento, skeletonBento, spark, by } from '../ui.js';
@@ -124,6 +124,24 @@ function actions() {
     <button class="btn sq sec press ${saved ? 'on-heart' : ''}" data-act="heartToday" aria-label="Save look">${ic('heart', 20, 2)}</button>
   </div>`;
 }
+/* your numbers and quick actions (all the same places as before, one tap closer) */
+function extras() {
+  const week = S.history.filter(h => daysBetween(h.day) < 7).length;
+  const saved = S.looks.filter(l => !(l.rating < 0)).length;
+  return `<div class="st4s">
+    <button class="st4 press" data-act="go" data-tab="closet"><span class="si c1">${ic('closet', 18, 2)}</span><b>${S.items.length}</b><small>Pieces</small></button>
+    <button class="st4 press" data-act="goLooks" data-v="all"><span class="si c2">${ic('looks', 18, 2)}</span><b id="nLooks">·</b><small>Looks</small></button>
+    <button class="st4 press" data-act="goLooks" data-v="saved"><span class="si c3">${ic('heart', 18, 2)}</span><b>${saved}</b><small>Saved</small></button>
+    <button class="st4 press" data-act="goLooks" data-v="worn"><span class="si c4">${ic('today', 18, 2)}</span><b>${week}</b><small>This week</small></button>
+  </div>
+  <div class="h3">Quick actions</div>
+  <div class="qa">
+    <button class="qai press" data-act="add"><span class="qi">${ic('camera', 22, 2)}</span><b>Add clothes</b></button>
+    <button class="qai press" data-act="go" data-tab="stylist"><span class="qi">${ic('stylist', 22, 2)}</span><b>Ask the stylist</b></button>
+    <button class="qai press" data-act="tryToday"><span class="qi">${ic('turn', 22, 2)}</span><b>Try on 360°</b></button>
+    <button class="qai press" data-act="shop" data-tab="missing"><span class="qi">${ic('bag', 22, 2)}</span><b>What to buy</b></button>
+  </div>`;
+}
 function onboarding() {
   const pics = ['overshirt-olive', 'tee-white', 'jeans-dark'].map(s => `<img src="assets/samples/${s}.webp" alt="">`).join('');
   return `${header()}
@@ -153,10 +171,11 @@ export function render() {
   return `${header()}
   <h1 class="title">Today's <span class="fit">fit</span></h1>
   ${chips()}
-  ${l ? bento(l, { swap: true, enter: T.enter }) + insight() + actions() : (T.seq.length ? skeletonBento() : `<div class="empty"><h2>No look for ${esc(T.occ.toLowerCase())}</h2><p>Nothing in your closet fits this one yet${T.occ === 'Gym' ? ': add sports clothes like a tee, shorts or joggers and trainers' : ''}.</p></div>`)}`;
+  ${l ? bento(l, { swap: true, enter: T.enter }) + insight() + actions() + extras() : (T.seq.length ? skeletonBento() : `<div class="empty"><h2>No look for ${esc(T.occ.toLowerCase())}</h2><p>Nothing in your closet fits this one yet${T.occ === 'Gym' ? ': add sports clothes like a tee, shorts or joggers and trainers' : ''}.</p></div>`)}`;
 }
 export function mount() {
   T.enter = false;
+  if ($('#nLooks')) setTimeout(() => { const el = $('#nLooks'); if (el) try { el.textContent = String(allLooks().length); } catch (e) { el.textContent = '—'; } }, 60);
   if (!T.wx && !T.wxTried) {
     getWeather().then(w => {
       T.wxTried = true;
@@ -221,6 +240,16 @@ ACT.heartToday = async () => {
   if (s) { await deleteLook(s.id); toast('Removed from saved looks'); }
   else { await saveLook({ items: l.ids, name: l.name || lookName(l), why: l.why || why(l, T.ctx), occasion: T.occ, score: l.score, rating: 1 }); toast('Saved to your looks'); }
   app.render({ same: true });
+};
+ACT.goLooks = async el => {
+  const { setLooksFilter } = await import('./looks.js');
+  setLooksFilter({ seg: el.dataset.v || 'all' });
+  app.go('looks');
+};
+ACT.tryToday = async () => {
+  if (!T.look) { toast('No look for today yet'); return; }
+  const { openTryOn } = await import('./look.js');
+  openTryOn(T.look.ids);
 };
 ACT.loadSamples = async () => {
   const { saveItem } = await import('../store.js');

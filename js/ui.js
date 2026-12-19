@@ -63,7 +63,7 @@ export function lookCard(look, o = {}) {
   // a div, not a button: the heart inside is its own button
   return `<div class="lk press" role="button" tabindex="0" data-act="${o.act || 'openLook'}" data-ids="${esc(ids)}"${o.day ? ` data-day="${o.day}"` : ''}>
     ${mosaic(look, o)}
-    <b>${esc(name)}</b>
+    <div class="lkn"><b>${esc(name)}</b><span class="vpill">View${ic('chev', 12, 2.6)}</span></div>
     <small>${o.small || `<span class="s">${look.score || ''}${look.score ? '%' : ''}</span><span>${esc(look.occasion || '')}</span>`}</small>
   </div>`;
 }
