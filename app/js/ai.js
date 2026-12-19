@@ -8,14 +8,14 @@ import { TYPES, PATTERNS } from './engine.js';
 export const PROVIDERS = {
   gemini: {
     name: 'Gemini', by: 'Google', color: 'linear-gradient(135deg,#4285F4,#9B72CB 55%,#D96570)', letter: 'G',
-    free: true, vision: true, search: false, keyHint: 'AQ.… (or AIza…)', keyUrl: 'https://aistudio.google.com/api-keys',
+    free: true, vision: true, audio: true, search: false, keyHint: 'AQ.… (or AIza…)', keyUrl: 'https://aistudio.google.com/api-keys',
     models: ['gemini-helium', 'gemini-4-hydrogen', 'gemini-flash-latest'],
     limitNote: 'Google doesn’t publish the free number. AI Studio shows it under Rate limits (about 20 a day)', resets: 'pacific',
   },
   // the same Gemini key, a lighter model with its own, bigger free allowance: used when the main one is full
   'gemini-lite': {
     name: 'Gemini Flash-Lite', by: 'Google', twin: 'gemini', color: 'linear-gradient(135deg,#4285F4,#9B72CB 55%,#D96570)', letter: 'G',
-    free: true, vision: true, search: false, models: ['gemini-flash-lite-latest', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'],
+    free: true, vision: true, audio: true, search: false, models: ['gemini-flash-lite-latest', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'],
     limitNote: 'About 500 free a day', resets: 'pacific',
   },
   claude: {
@@ -85,7 +85,7 @@ function markErr(p, msg, kind = '') { const x = u(p); x.err = msg; x.errKind = k
 /* which AIs can do this job, in your order */
 export function chain(need = {}) {
   const a = S.settings.ai;
-  const ok = p => PROVIDERS[p] && conf(p).key && conf(p).model !== '' && (!need.search || PROVIDERS[p].search) && (!need.vision || PROVIDERS[p].vision);
+  const ok = p => PROVIDERS[p] && conf(p).key && conf(p).model !== '' && (!need.search || PROVIDERS[p].search) && (!need.vision || PROVIDERS[p].vision) && (!need.audio || PROVIDERS[p].audio);
   const list = [];
   for (const p of a.order) {
     if (ok(p)) list.push(p);
@@ -136,7 +136,7 @@ async function gemini(req, model, noThink) {
   const key = S.settings.ai.gemini.key.trim();
   const contents = req.messages.map(m => ({
     role: m.role === 'assistant' ? 'model' : 'user',
-    parts: [...(m.images || []).map(i => ({ inline_data: { mime_type: i.mime || 'image/jpeg', data: i.b64 } })), { text: m.text || ' ' }],
+    parts: [...(m.images || []).map(i => ({ inline_data: { mime_type: i.mime || 'image/jpeg', data: i.b64 } })), ...(m.audio ? [{ inline_data: { mime_type: m.audio.mime, data: m.audio.b64 } }] : []), { text: m.text || ' ' }],
   }));
   const body = { contents, generationConfig: {} };
   // newer models: keep Google's default temperature, and think a little only, for quick answers
@@ -191,7 +191,7 @@ const CALL = {
 
 /* ask the first AI that can answer; switch when one is full or unreachable */
 export async function ask(req) {
-  let list = chain({ vision: req.messages.some(m => m.images && m.images.length), search: req.search });
+  let list = chain({ vision: req.messages.some(m => m.images && m.images.length), audio: req.messages.some(m => m.audio), search: req.search });
   if (req.only) list = req.only.filter(p => list.includes(p));      // e.g. only the free Gemini models, lighter one first
   if (!list.length) throw new AIError('none', req.search ? 'Searching the web needs a Claude key (paid). Google’s free plan has no web search for new keys.' : 'Connect a free AI first (Profile › AI).');
   const fails = [];
@@ -347,7 +347,7 @@ Answer as JSON: {"picks":[{"n":1,"name":"...","why":"..."}]}`,
   const picks = (r.data && r.data.picks) || [];
   return { picks: picks.filter(p => Number.isInteger(+p.n) && cands[+p.n - 1]).map(p => ({ look: cands[+p.n - 1], name: String(p.name || '').slice(0, 40), why: String(p.why || '').slice(0, 220) })), by: r.by };
 }
-export async function stylistReply(history, closet, ctx, img) {
+export async function stylistReply(history, closet, ctx, img, audio) {
   const list = closet.map((it, i) => `${i + 1}. ${short(it)}${it.laundry ? ' [in laundry]' : ''}${it.lastWorn ? ' [last worn ' + it.lastWorn + ']' : ''}`).join('\n');
   const wx = ctx.wx ? `Weather in ${ctx.wx.city || 'my city'}: now ${ctx.wx.now}°C, high ${ctx.wx.max}°, low ${ctx.wx.min}°.` : '';
   const sys = `You are Kash, the user's personal stylist inside the Kashkha app. Be warm, direct and brief (2-4 short sentences). Use plain English.
@@ -355,10 +355,11 @@ You know the user's closet (numbered list below). When you suggest an outfit, us
 ${wx} Today is ${new Date().toDateString()}. Occasion picked on the Today screen: ${ctx.occasion || 'none'}.${ctx.today ? ' The look suggested on the Today screen: ' + ctx.today + '.' : ''} ${STYLE()}
 Closet:
 ${list || '(empty)'}
-Always answer as JSON: {"reply":"...", "look": {"items":[numbers], "name":"2-3 words", "why":"max 20 words"} or null, "chips":["up to 3 short follow-up suggestions"]}.
-If the user sends a photo of a piece they are thinking of buying, say honestly whether it adds something new to their closet and what it would go with.`;
-  const msgs = history.slice(-10).map(m => ({ role: m.role === 'me' ? 'user' : 'assistant', text: m.role === 'me' ? m.text : (m.text || '') }));
+Always answer as JSON: {${audio ? '"heard":"exactly what the user said in the recording, in their words and language", ' : ''}"reply":"...", "look": {"items":[numbers], "name":"2-3 words", "why":"max 20 words"} or null, "chips":["up to 3 short follow-up suggestions"]}.
+If the user sends a photo of a piece they are thinking of buying, say honestly whether it adds something new to their closet and what it would go with.${audio ? '\nThe user\'s last message is a voice recording (Arabic or English). Listen to it and answer what they said.' : ''}`;
+  const msgs = history.slice(-10).map(m => ({ role: m.role === 'me' ? 'user' : 'assistant', text: m.role === 'me' ? (m.text || (m.voice ? '(voice message)' : '')) : (m.text || '') }));
   if (img && msgs.length) msgs[msgs.length - 1].images = [{ b64: img }];
+  if (audio && msgs.length) { msgs[msgs.length - 1].audio = audio; msgs[msgs.length - 1].text = msgs[msgs.length - 1].text || '(voice message)'; }
   // the conversation must start with the user
   while (msgs.length && msgs[0].role !== 'user') msgs.shift();
   const r = await ask({ system: sys, json: true, messages: msgs, temperature: .7 });
@@ -368,7 +369,7 @@ If the user sends a photo of a piece they are thinking of buying, say honestly w
     const ids = d.look.items.map(n => closet[+n - 1]).filter(Boolean).map(it => it.id);
     if (ids.length >= 3) look = { ids, name: String(d.look.name || '').slice(0, 40), why: String(d.look.why || '').slice(0, 200) };
   }
-  return { reply: String(d.reply || r.text || '').slice(0, 1200), look, chips: (d.chips || []).slice(0, 3).map(String), by: r.by };
+  return { reply: String(d.reply || r.text || '').slice(0, 1200), look, chips: (d.chips || []).slice(0, 3).map(String), heard: String(d.heard || '').slice(0, 600), by: r.by };
 }
 export async function findDeals(brands, countries) {
   const r = await ask({

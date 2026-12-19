@@ -213,6 +213,7 @@ export async function addMsg(m) {
   S.chat.push(m);
   return m;
 }
+export const saveMsg = m => put('chat', m);
 export async function clearChat() {
   for (const m of S.chat) if (m.img) await delBlob(m.img);
   await clear('chat');

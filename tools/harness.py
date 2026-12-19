@@ -139,8 +139,10 @@ def gemini(route, req):
     full = os.environ.get('GEMINI_429', '')
     if full == 'all' or (full and full == model):
         route.fulfill(status=429, headers={'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json'}, body=json.dumps(google_429(model, os.environ.get('GEMINI_429_KIND', 'day')))); return
-    has_img = 'inline_data' in text
+    has_img = '"mime_type": "image/' in text
     ans = answer_for(text, has_img, 'google_search' in text)
+    if isinstance(ans, dict) and '"mime_type": "audio/' in text and 'personal stylist inside the Kashkha app' in text:
+        ans = {**ans, 'heard': 'شنو ألبس للعشاء الليلة؟'}
     out = ans if isinstance(ans, str) else json.dumps(ans)
     body = {'candidates': [{'content': {'parts': [{'text': out}], 'role': 'model'}, 'finishReason': 'STOP',
                             'groundingMetadata': {'groundingChunks': [{'web': {'uri': 'https://example.com/zara-sale', 'title': 'zara.com'}}]} if 'google_search' in text else {}}]}
@@ -170,7 +172,7 @@ def open_page(p, dark=False, w=390, h=844):
     ctx = br.new_context(viewport={'width': w, 'height': h}, device_scale_factor=3, is_mobile=True, has_touch=True,
                          color_scheme='dark' if dark else 'light', locale='en-US', timezone_id='Africa/Cairo',
                          user_agent='Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1')
-    ctx.grant_permissions(['clipboard-read', 'clipboard-write', 'camera'], origin='http://127.0.0.1:8765')
+    ctx.grant_permissions(['clipboard-read', 'clipboard-write', 'camera', 'microphone'], origin='http://127.0.0.1:8765')
     ctx.route(re.compile(r'https://(api|geocoding-api)\.open-meteo\.com/.*'), wx)
     ctx.route(re.compile(r'https://generativelanguage\.googleapis\.com/.*'), gemini)
     ctx.route(re.compile(r'https://models\.github\.ai/.*'), github)
