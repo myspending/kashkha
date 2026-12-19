@@ -214,8 +214,9 @@ const unb64 = s => { const bin = atob(s); const a = new Uint8Array(bin.length); 
 export async function exportAll() {
   const blobs = await getAll('blobs');
   const settings = JSON.parse(JSON.stringify(S.settings));
-  // AI keys never leave this phone, not even in a backup
+  // AI keys and the PIN never leave this phone, not even in a backup
   for (const p of ['gemini', 'github', 'claude']) settings.ai[p].key = '';
+  delete settings.pin;
   return JSON.stringify({
     app: 'kashkha', v: 1, at: new Date().toISOString(),
     items: S.items, looks: S.looks, history: S.history, chat: S.chat, settings,
@@ -225,7 +226,7 @@ export async function exportAll() {
 export async function importAll(text) {
   const d = JSON.parse(text);
   if (!d || d.app !== 'kashkha' || !Array.isArray(d.items)) throw new Error('This is not a Kashkha backup.');
-  const keys = {};
+  const keys = {}, pin = S.settings.pin;
   for (const p of ['gemini', 'github', 'claude']) keys[p] = S.settings.ai[p].key;
   for (const s of ['items', 'blobs', 'looks', 'history', 'chat']) await clear(s);
   for (const u of URLS.values()) URL.revokeObjectURL(u);
@@ -239,6 +240,7 @@ export async function importAll(text) {
   });
   const settings = merge(DEFAULT_SETTINGS(), d.settings || {});
   for (const p of ['gemini', 'github', 'claude']) settings.ai[p].key = keys[p] || '';
+  if (pin) settings.pin = pin; else delete settings.pin;
   await put('kv', settings, 'settings');
   await load();
   return S.items.length;

@@ -8,6 +8,7 @@ import { pickFiles } from './add.js';
 import { download } from './look.js';
 import { resetToday } from './today.js';
 import { app, applyTheme, VERSION } from '../app.js';
+import { hasPin, askPin, createPin } from './pin.js';
 
 export const VIBES = ['Minimal', 'Smart casual', 'Classic', 'Streetwear', 'Sporty', 'Bold colour'];
 export const BRANDS = ['Zara', 'H&M', 'Bershka', 'Pull&Bear', 'Massimo Dutti', 'Stradivarius', 'Mango', 'LC Waikiki', 'DeFacto', 'Max', 'Splash', 'Centrepoint', 'Nike', 'Adidas', 'Uniqlo'];
@@ -109,7 +110,8 @@ export function render(args = {}) {
     <button class="row press" data-act="backup"><span class="ri">${ic('download', 18, 2)}</span><span class="rt"><b>Back up</b><small>Save a file with your clothes, photos and looks</small></span>${ic('chev', 18, 2, 'chev')}</button>
     <button class="row press" data-act="restore"><span class="ri">${ic('upload', 18, 2)}</span><span class="rt"><b>Restore from a backup</b><small>Replaces what’s on this iPhone</small></span>${ic('chev', 18, 2, 'chev')}</button>
     <button class="row press" data-act="${samples ? 'removeSamples' : 'loadSamples'}"><span class="ri">${ic('closet', 18, 2)}</span><span class="rt"><b>${samples ? 'Remove the sample clothes' : 'Add the sample closet'}</b><small>${samples ? 'Your own clothes stay' : '17 example pieces to try the app'}</small></span>${ic('chev', 18, 2, 'chev')}</button>
-    <button class="row press" data-act="eraseAll"><span class="ri" style="color:#D93A3F">${ic('trash', 18, 2)}</span><span class="rt"><b style="color:#D93A3F">Erase everything</b><small>Clothes, looks, chat, keys and settings</small></span></button>
+    <div class="row"><span class="ri">${ic('lock', 18, 2)}</span><span class="rt"><b>PIN for erasing</b><small>${hasPin() ? 'On: asked before erasing or restoring' : 'Off: set one so nothing is erased by mistake'}</small></span><button class="btn xs sec" data-act="pinSet">${hasPin() ? 'Change' : 'Set PIN'}</button></div>
+    <button class="row press" data-act="eraseAll"><span class="ri" style="color:#D93A3F">${ic('trash', 18, 2)}</span><span class="rt"><b style="color:#D93A3F">Erase everything</b><small>Clothes, looks, chat, keys and settings. Asks for your PIN</small></span></button>
   </div>`)}
 
   ${section('App', `<div class="group">
@@ -198,7 +200,12 @@ ACT.backup = async () => {
   if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file] }); return; } catch (e) { if (e.name === 'AbortError') return; } }
   download(blob, name);
 };
+ACT.pinSet = async () => {
+  if (hasPin() && !await askPin('Enter your current PIN', 'Then choose a new one.')) return;
+  if (await createPin(hasPin() ? 'Choose a new PIN' : 'Choose a PIN')) { app.render({ same: true }); toast('PIN saved'); }
+};
 ACT.restore = async () => {
+  if (hasPin() && !await askPin('Enter your PIN', 'To restore a backup over what’s on this iPhone')) return;
   const files = await pickFiles(false, 'application/json,.json');
   if (!files.length) return;
   if (!await confirmSheet('Restore this backup?', 'What’s on this iPhone now is replaced by the backup. Your AI keys stay.', 'Restore', true)) return;
@@ -211,7 +218,11 @@ ACT.restore = async () => {
   } catch (e) { toast(e.message || 'Couldn’t read that file'); }
 };
 ACT.eraseAll = async () => {
-  if (!await confirmSheet('Erase everything?', 'All clothes, photos, looks, chat, AI keys and settings are deleted from this iPhone. This can’t be undone.', 'Erase', true)) return;
+  // a PIN first, so nothing is erased by a stray tap
+  if (hasPin()) { if (!await askPin('Enter your PIN', 'To erase everything on this iPhone')) return; }
+  else if (!await createPin('Choose a PIN first', 'Kashkha asks for it before erasing everything, so nothing is lost by mistake.')) return;
+  await new Promise(r => setTimeout(r, 380));
+  if (!await confirmSheet('Erase everything?', 'All clothes, photos, looks, chat, AI keys and settings are deleted from this iPhone. This can’t be undone.', 'Erase', true)) { app.render({ same: true }); return; }
   await eraseAll();
   resetToday(); applyTheme();
   app.back();
