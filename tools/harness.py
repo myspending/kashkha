@@ -52,6 +52,11 @@ def gemini(route, req):
     text = json.dumps(b)
     model = re.search(r'/models/([^:]+):', req.url).group(1)
     CALLS.append(('gemini:' + model, text))
+    if os.environ.get('GEMINI_SLOW') == model:
+        time.sleep(5)
+        try: route.fulfill(status=200, headers={'Access-Control-Allow-Origin': '*'}, body='{}')
+        except Exception: pass
+        return
     full = os.environ.get('GEMINI_429', '')
     if full == 'all' or (full and full == model):
         route.fulfill(status=429, headers={'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json'}, body=json.dumps({'error': {'code': 429, 'message': 'Resource has been exhausted', 'status': 'RESOURCE_EXHAUSTED'}})); return

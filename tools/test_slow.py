@@ -1,0 +1,20 @@
+import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from harness import *
+srv = start()
+ok = lambda name, cond: print(('OK   ' if cond else 'FAIL ') + name)
+with sync_playwright() as p:
+    br, ctx, page, errs = open_page(p)
+    page.goto('http://127.0.0.1:8765/'); page.wait_for_timeout(900)
+    page.locator('.hdr .logo').first.click(); page.wait_for_timeout(800)
+    page.evaluate('window.__kTestMs = 3000')
+    os.environ['GEMINI_SLOW'] = 'gemini-helium'
+    page.locator('[data-key="gemini"]').fill('AQ.TESTKEY')
+    page.locator('[data-act="aiTest"][data-p="gemini"]').click(); page.wait_for_timeout(9000)
+    card = page.locator('#ai-gemini').inner_text()
+    ok('connected through Flash-Lite', 'Flash-Lite answered' in card)
+    ok('pill is Ready, not Check key', 'Ready' in card and 'Check key' not in card)
+    print([c[0] for c in CALLS])
+    page.locator('#ai').scroll_into_view_if_needed(); page.wait_for_timeout(300); shot(page, '99-slow-test')
+    print('\n'.join(errs) or 'no errors')
+    br.close()
+srv.shutdown()

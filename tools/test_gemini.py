@@ -15,7 +15,7 @@ with sync_playwright() as p:
     ok('main model is Helium: ' + st['model'], st['model'] == 'gemini-helium')
     ok('backup is Flash-Lite: ' + st['backup'], st['backup'] == 'gemini-flash-lite-latest')
     ok('test used Helium', CALLS[-1][0] == 'gemini:gemini-helium')
-    ok('thinking set low, no temperature', '"thinkingLevel": "low"' in CALLS[-1][1] and 'temperature' not in CALLS[-1][1])
+    ok('quick thinking for the test, no temperature', '"thinkingLevel": "minimal"' in CALLS[-1][1] and 'temperature' not in CALLS[-1][1])
     page.locator('#ai').scroll_into_view_if_needed(); page.wait_for_timeout(300)
     shot(page, '96-gemini-card')
     # Helium is full: the same key moves on to Flash-Lite

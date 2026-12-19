@@ -70,14 +70,14 @@ export function usage(p) {
   let resetAt = 0;
   if (P.resets === 'pacific') resetAt = nextPacificMidnight();
   else if (P.resets === 'rolling' && x.log.length) resetAt = Math.min(...x.log) + 864e5;
-  return { used: x.n, limit, left, full: !!x.fullUntil || (P.free && left === 0), fullUntil: x.fullUntil, resetAt, err: x.err, total: x.total || 0, ready: !!(cfg.key && cfg.model !== '') };
+  return { used: x.n, limit, left, full: !!x.fullUntil || (P.free && left === 0), fullUntil: x.fullUntil, resetAt, err: x.err, errKind: x.errKind || '', total: x.total || 0, ready: !!(cfg.key && cfg.model !== '') };
 }
 export const timeOf = t => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 function count(p) {
   const x = u(p);
   x.n++; x.total = (x.total || 0) + 1;
   if (PROVIDERS[p].resets === 'rolling') x.log.push(Date.now());
-  x.err = ''; x.lastOk = Date.now();
+  x.err = ''; x.errKind = ''; x.lastOk = Date.now();
   saveUsage(); emit('usage');
 }
 function markFull(p, until) {
@@ -86,7 +86,7 @@ function markFull(p, until) {
   x.err = 'full';
   saveUsage(); emit('usage');
 }
-function markErr(p, msg) { const x = u(p); x.err = msg; saveUsage(); emit('usage'); }
+function markErr(p, msg, kind = '') { const x = u(p); x.err = msg; x.errKind = kind; saveUsage(); emit('usage'); }
 
 /* which AIs can do this job, in your order */
 export function chain(need = {}) {
@@ -138,7 +138,7 @@ async function gemini(req, model, noThink) {
   }));
   const body = { contents, generationConfig: {} };
   // newer models: keep Google's default temperature, and think a little only, for quick answers
-  if (newGen(model)) { if (!noThink) body.generationConfig.thinkingConfig = { thinkingLevel: 'low' }; }
+  if (newGen(model)) { if (!noThink) body.generationConfig.thinkingConfig = { thinkingLevel: req.quick ? 'minimal' : 'low' }; }
   else body.generationConfig.temperature = req.temperature ?? .7;
   if (req.system) body.systemInstruction = { parts: [{ text: req.system }] };
   if (req.search) body.tools = [{ google_search: {} }];
@@ -147,7 +147,7 @@ async function gemini(req, model, noThink) {
   try {
     j = await http(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body),
-    }, req.timeout);
+    }, req.timeout || 90000);
   } catch (e) {
     if (e.kind === 'bad' && !noThink && /think/i.test(e.message)) return gemini(req, model, true);
     throw e;
@@ -235,7 +235,7 @@ export async function ask(req) {
     } catch (e) {
       const err = e instanceof AIError ? e : new AIError('bad', e.message || String(e));
       if (err.kind === 'limit' && !(req.search && p === 'gemini')) markFull(p, err.retryAt && PROVIDERS[p].resets !== 'pacific' ? err.retryAt : 0);
-      else if (err.kind === 'auth' || err.kind === 'model' || err.kind === 'network') markErr(p, err.message);
+      else if (err.kind === 'auth' || err.kind === 'model' || err.kind === 'network') markErr(p, err.message, err.kind);
       fails.push(`${PROVIDERS[p].name}: ${err.message}`);
       if (req.search && p === 'gemini' && err.kind !== 'auth') fails[fails.length - 1] += ' (free web search: try again later)';
     }
@@ -258,14 +258,25 @@ export function parseJSON(t) {
 
 /* test a key: a tiny request that also proves the app can reach it */
 export async function test(p) {
-  const req = { messages: [{ role: 'user', text: 'Reply with the word OK.' }], temperature: 0, maxTokens: 10, timeout: 25000 };
+  const ms = (typeof window !== 'undefined' && window.__kTestMs) || 60000;
+  const req = { messages: [{ role: 'user', text: 'Reply with the word OK.' }], temperature: 0, maxTokens: 10, timeout: ms, quick: true };
   try {
     await CALL[p](req);
     count(p);
     return { ok: true, msg: 'Connected' };
   } catch (e) {
     if (e.kind === 'limit') { markFull(p); return { ok: false, msg: 'Works, but the free limit is used up for now.' }; }
-    markErr(p, e.message);
+    // Gemini: if the main model is slow or busy, check the key with the lighter one
+    if (p === 'gemini' && (e.kind === 'timeout' || e.kind === 'busy' || e.kind === 'model') && conf('gemini-lite').model) {
+      try {
+        await CALL['gemini-lite'](req);
+        count('gemini-lite');
+        const x = u('gemini'); x.err = ''; x.errKind = ''; saveUsage(); emit('usage');
+        return { ok: true, msg: e.kind === 'model' ? 'Connected. Helium isn’t available on this key, so Flash-Lite will answer.' : 'Connected. Helium is slow right now, so Flash-Lite answered. Kashkha uses whichever is quicker to reply.' };
+      } catch (e2) { e = e2.kind === 'auth' ? e2 : e; }
+    }
+    if (e.kind === 'timeout' || e.kind === 'busy') { return { ok: false, msg: 'Google is slow right now. Your key is probably fine: try again in a minute.' }; }
+    markErr(p, e.message, e.kind);
     return { ok: false, msg: e.kind === 'network' ? 'Can’t reach it from the app (no internet, or blocked by the service).' : e.message };
   }
 }

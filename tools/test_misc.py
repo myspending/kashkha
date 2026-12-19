@@ -9,7 +9,7 @@ def esc(page): page.keyboard.press('Escape'); page.wait_for_timeout(450)
 ok = lambda name, cond: print(('OK   ' if cond else 'FAIL ') + name)
 with sync_playwright() as p:
     br, ctx, page, errs = open_page(p)
-    page.route(re.compile(r'.*/sw\.js\?check=.*'), lambda r, q: r.fulfill(status=200, body="const VERSION = '1.0.1';\nconst RELEASED = '2026-12-20';\nconst NOTES = 'Faster looks|New colours';", headers={'Content-Type': 'text/javascript'}))
+    page.route(re.compile(r'.*/sw\.js\?check=.*'), lambda r, q: r.fulfill(status=200, body="const VERSION = '9.9.9';\nconst RELEASED = '2026-12-20';\nconst NOTES = 'Faster looks|New colours';", headers={'Content-Type': 'text/javascript'}))
     page.goto('http://127.0.0.1:8765/'); page.wait_for_timeout(900)
     tap(page, 'text=Try it with a sample closet', 1200); hide_toast(page)
     # add a photo without AI: one piece, guessed type, edit with More details, toggle background
