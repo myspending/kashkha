@@ -524,3 +524,13 @@ html[data-theme="dark"] .frow .ck.on { background: var(--accent); color: var(--a
 html[data-theme="dark"] .dealbtn { background: var(--accent); color: var(--accent-on); }
 .dealbtn svg { flex: none; }
 @media (max-width: 410px) { .wx .city { display: none; } }
+/* chat: voice messages */
+.composer.has-text .mic, .composer:not(.has-text):not(.rec) [data-act="chSend"] { display: none; }
+.composer.rec { align-items: center; padding: 5px 5px 5px 6px; gap: 10px; }
+.dock:has(.composer.rec) .qchips { visibility: hidden; }
+.recdot { width: 10px; height: 10px; border-radius: 5px; background: #E5484D; flex: none; animation: recPulse 1s ease-in-out infinite; }
+@keyframes recPulse { 50% { opacity: .3; } }
+.rect { font: 600 14px Inter, sans-serif; font-variant-numeric: tabular-nums; min-width: 36px; }
+.wave { flex: 1; min-width: 0; height: 30px; display: flex; align-items: center; justify-content: space-between; gap: 2px; overflow: hidden; }
+.wave i { width: 3px; height: 4px; border-radius: 2px; background: var(--accent); flex: none; transition: height .08s linear; }
+.msg.me .vtag { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; margin-inline-end: 6px; vertical-align: -2px; }

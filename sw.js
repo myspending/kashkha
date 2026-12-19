@@ -1,7 +1,7 @@
 /* Kashkha · works offline. Made by tools/release.py: don't edit the list by hand. */
-const VERSION = '1.0.10';
+const VERSION = '1.0.11';
 const RELEASED = '2026-12-19';
-const NOTES = 'New look: lavender and purple, or black and gold in dark mode|Try on: a mannequin you can turn all the way round (360°)|Add a back photo to a piece to see its real back|Quick actions and your numbers on Today';
+const NOTES = 'Voice messages: tap the mic in the Stylist chat and speak (Arabic or English)|Kash hears you with your free Gemini: one request, like a typed message';
 const CACHE = 'kashkha-' + VERSION;
 const FILES = [
   "./",

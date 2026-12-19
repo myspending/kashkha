@@ -1,6 +1,6 @@
 /* Kashkha · Stylist: chat with your AI stylist about your own clothes */
 import { $, esc, ic, ACT, toast, confirmSheet, dayKey } from '../util.js';
-import { S, addMsg, clearChat, putBlob, blobURL, cachedURL, logWear, saveLook, deleteLook, savedLook, wornOn, itemById } from '../store.js';
+import { S, addMsg, saveMsg, clearChat, putBlob, blobURL, cachedURL, logWear, saveLook, deleteLook, savedLook, wornOn, itemById } from '../store.js';
 import { fromIds, rescore, context, variant, generate, diverse, lookName, why, missingBasics } from '../engine.js';
 import { stylistReply, anyAI, activeAI, usage, PROVIDERS } from '../ai.js';
 import { loadImage, toCanvas, toBase64, fit, toBlob } from '../images.js';
@@ -10,6 +10,10 @@ import { T, defaultOcc, resetToday } from './today.js';
 import { app } from '../app.js';
 
 const C = { busy: false, att: null, draft: '' };
+const V = { on: false, rec: null, stream: null, chunks: [], t0: 0, timer: 0, raf: 0, ac: null };
+const mmss = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+const recHTML = () => `<button class="cbtn press" data-act="recCancel" aria-label="Cancel">${ic('trash', 18, 2)}</button><span class="recdot"></span><span class="rect" id="recT">${mmss((Date.now() - V.t0) / 1000)}</span>
+      <span class="wave" id="recW">${'<i></i>'.repeat(26)}</span><button class="cbtn send press" data-act="recSend" aria-label="Send voice message">${ic('up', 18, 2.6)}</button>`;
 const DEFAULT_CHIPS = ['What should I wear tonight?', 'Dinner, smart casual', 'Warmer', 'More formal', 'Other shoes'];
 const LOCAL = { Warmer: 'warmer', 'More formal': 'formal', 'More relaxed': 'casual', 'Other shoes': 'shoes' };
 
@@ -38,8 +42,8 @@ function lookCard(m) {
 }
 function msgHTML(m) {
   const url = m.img ? cachedURL(m.img) : '';
-  if (m.role === 'me') return `<div class="msg me">${url ? `<img src="${url}" alt="">` : ''}${esc(m.text)}</div>`;
-  return `<div class="msg ai ${m.err ? 'err' : ''}">${esc(m.text)}${(m.sources || []).length ? m.sources.slice(0, 3).map(s => `<a class="src" href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title || s.url)}</a>`).join('') : ''}</div>${m.look ? lookCard(m) : ''}`;
+  if (m.role === 'me') return `<div class="msg me" dir="auto">${url ? `<img src="${url}" alt="">` : ''}${m.voice ? `<span class="vtag">${ic('mic', 15, 2.2)}${m.text ? '' : `Voice message · ${mmss(m.voice)}`}</span>` : ''}${esc(m.text)}</div>`;
+  return `<div class="msg ai ${m.err ? 'err' : ''}" dir="auto">${esc(m.text)}${(m.sources || []).length ? m.sources.slice(0, 3).map(s => `<a class="src" href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title || s.url)}</a>`).join('') : ''}</div>${m.look ? lookCard(m) : ''}`;
 }
 function welcome() {
   const name = S.settings.name ? ', ' + esc(S.settings.name) : '';
@@ -57,10 +61,11 @@ export function render() {
   <div class="msgs" id="msgs">${welcome()}${S.chat.map(msgHTML).join('')}${C.busy ? '<div class="typing" id="typing"><i></i><i></i><i></i></div>' : ''}</div>
   <div class="dock">
     <div class="qchips">${[...new Set(chips)].slice(0, 6).map(c => `<button class="press" data-act="chip" data-t="${esc(c)}">${esc(c)}</button>`).join('')}</div>
-    <div class="composer">
+    <div class="composer ${V.on ? 'rec' : C.draft.trim() || C.att ? 'has-text' : ''}" id="composer">${V.on ? recHTML() : `
       ${C.att ? `<span class="att"><img src="${C.att.url}" alt=""><button data-act="chUnattach" aria-label="Remove photo">${ic('x', 10, 3)}</button></span>` : `<button class="cbtn" data-act="chAttach" aria-label="Add a photo">${ic('camera', 20, 2)}</button>`}
-      <textarea id="chIn" rows="1" placeholder="Ask Kash…" enterkeyhint="send">${esc(C.draft)}</textarea>
-      <button class="cbtn send press" data-act="chSend" aria-label="Send">${ic('up', 18, 2.6)}</button>
+      <textarea id="chIn" rows="1" dir="auto" placeholder="Ask Kash…" enterkeyhint="send">${esc(C.draft)}</textarea>
+      <button class="cbtn send mic press" data-act="chMic" aria-label="Voice message">${ic('mic', 20, 2.2)}</button>
+      <button class="cbtn send press" data-act="chSend" aria-label="Send">${ic('up', 18, 2.6)}</button>`}
     </div>
   </div>`;
 }
@@ -69,8 +74,9 @@ export async function mount(el) {
   const missing = S.chat.filter(m => m.img && !cachedURL(m.img));
   if (missing.length) { await Promise.all(missing.map(m => blobURL(m.img))); if (app.ui.tab === 'stylist' && !app.ui.sub) { app.render({ same: true }); return; } }
   const ta = $('#chIn', el);
+  if (!ta) { keyboardAware($('.dock', el)); return; }      // recording a voice message
   const grow = () => { ta.style.height = 'auto'; ta.style.height = Math.min(120, ta.scrollHeight) + 'px'; };
-  ta.addEventListener('input', () => { C.draft = ta.value; grow(); });
+  ta.addEventListener('input', () => { C.draft = ta.value; grow(); const c = $('#composer', el); if (c) c.classList.toggle('has-text', !!(ta.value.trim() || C.att)); });
   ta.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !('ontouchstart' in window)) { e.preventDefault(); ACT.chSend(); } });
   grow();
   requestAnimationFrame(() => window.scrollTo(0, document.body.scrollHeight));
@@ -113,18 +119,18 @@ async function localReply(text) {
   if (!l) return { text: 'That’s the best your closet can do for that right now.' };
   return { text: intro, look: { ids: l.ids, name: lookName(l), why: why(l, ctx) }, by: 'local' };
 }
-async function send(text) {
+async function send(text, voice) {
   text = (text || '').trim();
-  if ((!text && !C.att) || C.busy) return;
+  if ((!text && !C.att && !voice) || C.busy || (V.on && !voice)) return;      // a quick button can't jump in while you record
   const att = C.att;
   C.att = null; C.draft = '';
   let imgId = '', b64 = '';
   if (att) { imgId = await putBlob(att.blob); b64 = await toBase64(att.canvas, 1024); URL.revokeObjectURL(att.url); }
-  await addMsg({ role: 'me', text: text || 'What do you think of this?', img: imgId });
+  const mine = await addMsg(voice ? { role: 'me', text: '', voice: voice.secs } : { role: 'me', text: text || 'What do you think of this?', img: imgId });
   C.busy = true;
   rerender();
   let reply;
-  const quick = LOCAL[text] || text === 'Another one' || text === 'Surprise me';
+  const quick = !voice && (LOCAL[text] || text === 'Another one' || text === 'Surprise me');
   try {
     if (!anyAI()) {
       reply = quick ? await localReply(text) : { text: 'I need an AI to understand messages. Connect a free one in Profile › AI. The quick buttons below work without it.', chips: ['Warmer', 'More formal', 'Other shoes'] };
@@ -132,8 +138,9 @@ async function send(text) {
       // the AI sees which clothes were in the looks it suggested before
       const hist = S.chat.map(m => m.role === 'ai' && m.look ? { ...m, text: `${m.text}\n(Outfit: ${m.look.ids.map(id => (itemById(id) || {}).name).filter(Boolean).join(', ')})` } : m);
       const tl = T.look ? [T.look.outer, T.look.top, T.look.bottom, T.look.shoes].filter(Boolean).map(p => p.name).join(', ') : '';
-      const r = await stylistReply(hist, S.items, { wx: T.wx, occasion: T.occ || defaultOcc(), today: tl }, b64);
+      const r = await stylistReply(hist, S.items, { wx: T.wx, occasion: T.occ || defaultOcc(), today: tl }, b64, voice && voice.audio);
       reply = { text: r.reply || 'Here you go.', look: r.look, chips: r.chips, by: r.by };
+      if (voice && r.heard) { mine.text = r.heard; await saveMsg(mine); }
     }
   } catch (e) {
     const local = quick ? await localReply(text) : null;
@@ -145,6 +152,104 @@ async function send(text) {
   else toast('Kash replied', { action: () => app.go('stylist'), label: 'Open' });
 }
 ACT.chSend = () => { const ta = $('#chIn'); send(ta ? ta.value : C.draft); };
+
+/* ---------- voice messages: Gemini hears them (one request, like a typed message) ---------- */
+ACT.chMic = async () => {
+  if (V.on || V.starting || C.busy) return;
+  if (!anyAI()) { toast('Voice messages need a free AI: set up Gemini in Profile › AI'); return; }
+  if (!anyAI({ audio: true })) { toast('Voice messages need Gemini (free). Claude can’t hear audio'); return; }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) { toast('This phone can’t record here. Use the mic on your keyboard'); return; }
+  const AC = window.AudioContext || window.webkitAudioContext;
+  let ac = null;
+  try { ac = AC ? new AC() : null; } catch (e) { ac = null; }       // made during your tap, so the iPhone lets it run
+  const closeAC = () => { try { ac && ac.close(); } catch (e) { /* closed */ } };
+  V.starting = true;
+  try { V.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
+  catch (e) {
+    V.starting = false; closeAC();
+    toast(e && e.name === 'NotAllowedError' ? 'Allow the microphone for Kashkha when your iPhone asks (or in Settings › Apps › Safari › Microphone)' : 'Couldn’t start the microphone. Use the mic on your keyboard');
+    return;
+  }
+  V.starting = false;
+  const type = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'].find(t => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t));
+  try { V.rec = new MediaRecorder(V.stream, type ? { mimeType: type } : undefined); }
+  catch (e) { V.stream.getTracks().forEach(t => t.stop()); closeAC(); toast('This phone can’t record here. Use the mic on your keyboard'); return; }
+  V.chunks = []; V.on = true; V.t0 = Date.now(); V.ac = ac;
+  V.rec.ondataavailable = e => { if (e.data && e.data.size) V.chunks.push(e.data); };
+  V.rec.start();
+  document.addEventListener('visibilitychange', onHide);
+  if (navigator.vibrate) navigator.vibrate(10);
+  const box = $('#composer');
+  if (box) { box.className = 'composer rec'; box.innerHTML = recHTML(); }
+  // the bars move with your voice
+  try {
+    if (ac.state === 'suspended') ac.resume().catch(() => {});
+    const an = ac.createAnalyser(); an.fftSize = 256;
+    ac.createMediaStreamSource(V.stream).connect(an);
+    const data = new Uint8Array(an.fftSize), hist = new Array(26).fill(0);
+    let peak = 0, last = performance.now();
+    const tick = () => {
+      if (!V.on) return;
+      an.getByteTimeDomainData(data);
+      for (const v of data) peak = Math.max(peak, Math.abs(v - 128));
+      if (performance.now() - last >= 50) {
+        last = performance.now();
+        hist.push(Math.min(1, peak / 60)); hist.shift(); peak = 0;
+        document.querySelectorAll('#recW i').forEach((b, i) => { b.style.height = (4 + hist[i] * 22) + 'px'; });
+      }
+      V.raf = requestAnimationFrame(tick);
+    };
+    tick();
+  } catch (e) { /* no bars: fine */ }
+  V.timer = setInterval(() => {
+    const s = (Date.now() - V.t0) / 1000, t = $('#recT');
+    if (t) t.textContent = mmss(s);
+    if (s >= 60) stopRec(true);              // a minute at most
+    if (!$('#recT')) stopRec(false);          // you left the chat
+  }, 200);
+};
+ACT.recSend = () => stopRec(true);
+ACT.recCancel = () => stopRec(false);
+const onHide = () => { if (document.hidden) stopRec(false); };      // you left the app while recording: nothing is sent
+const inChat = () => app.ui.tab === 'stylist' && !app.ui.sub;
+async function stopRec(go) {
+  if (!V.on) return;
+  V.on = false;
+  clearInterval(V.timer); cancelAnimationFrame(V.raf);
+  document.removeEventListener('visibilitychange', onHide);
+  const secs = (Date.now() - V.t0) / 1000;
+  await new Promise(res => { V.rec.onstop = res; try { V.rec.stop(); } catch (e) { res(); } });
+  V.stream.getTracks().forEach(t => t.stop());
+  try { V.ac && V.ac.close(); } catch (e) { /* closed */ }
+  const blob = new Blob(V.chunks, { type: (V.rec.mimeType || 'audio/mp4') });
+  V.rec = null; V.stream = null; V.ac = null; V.chunks = [];
+  if (!go) { if (inChat()) app.render({ same: true }); return; }
+  if (secs < .8 || !blob.size) { toast('Too short. Tap the mic, say your message, then tap send'); if (inChat()) app.render({ same: true }); return; }
+  const audio = await toWav(blob);
+  send('', { secs, audio });
+}
+/* the recording as a small WAV (16 kHz, mono): a format Gemini always takes */
+async function toWav(blob) {
+  const buf = await blob.arrayBuffer();
+  const b64 = ab => new Promise(res => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1] || ''); r.readAsDataURL(new Blob([ab])); });
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext, ac = new AC();
+    const audio = await new Promise((res, rej) => { const p = ac.decodeAudioData(buf.slice(0), res, rej); if (p && p.then) p.then(res, rej); });
+    try { ac.close(); } catch (e) { /* closed */ }
+    const rate = 16000, len = Math.max(1, Math.ceil(audio.duration * rate));
+    const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext, off = new OAC(1, len, rate);
+    const src = off.createBufferSource(); src.buffer = audio; src.connect(off.destination); src.start();
+    const out = await new Promise((res, rej) => { off.oncomplete = e => res(e.renderedBuffer); const p = off.startRendering(); if (p && p.then) p.then(res, rej); });
+    const d = out.getChannelData(0), wav = new ArrayBuffer(44 + d.length * 2), v = new DataView(wav);
+    const w = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+    w(0, 'RIFF'); v.setUint32(4, 36 + d.length * 2, true); w(8, 'WAVE'); w(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, d.length * 2, true);
+    for (let i = 0; i < d.length; i++) v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, d[i])) * 0x7FFF, true);
+    return { b64: await b64(wav), mime: 'audio/wav' };
+  } catch (e) {
+    return { b64: await b64(buf), mime: (blob.type || 'audio/mp4').split(';')[0] };
+  }
+}
 ACT.chip = el => send(el.dataset.t);
 ACT.chAttach = async () => {
   const files = await pickFiles(false);
