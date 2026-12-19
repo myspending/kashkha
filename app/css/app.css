@@ -63,7 +63,7 @@ h1, h2, h3, p { margin: 0; }
 .logo { width: 38px; height: 38px; border-radius: 12px; background: var(--ink); color: var(--ink-on); display: grid; place-items: center; font: 800 20px Bricolage, Inter, sans-serif; flex: none; }
 html[data-theme="dark"] .logo { background: var(--accent); color: var(--accent-on); }
 .hdr-t { min-width: 0; }
-.hdr-t small { display: block; font-size: 12px; color: var(--text3); font-weight: 500; }
+.hdr-t small { display: block; font-size: 12px; color: var(--text3); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hdr-t b { display: block; font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hdr-r { display: flex; align-items: center; gap: 8px; }
 .wx { display: inline-flex; align-items: center; gap: 6px; height: 38px; padding: 0 12px; border-radius: 999px; background: var(--wx-bg); color: var(--wx-ink); font-size: 13px; font-weight: 600; }
@@ -298,7 +298,28 @@ select.inp { font-size: 14px; padding-right: 8px; text-overflow: ellipsis; }
 .why { margin-top: 12px; font-size: 14px; line-height: 1.55; color: var(--text2); }
 .rate { display: flex; gap: 8px; }
 
-/* try-on */
+/* try-on: the 3D stage */
+.t3 { position: relative; height: 470px; border-radius: 26px; overflow: hidden; margin-top: 10px; touch-action: none; background: radial-gradient(70% 55% at 50% 30%, #FFFFFF 0%, var(--soft) 62%, var(--soft2) 100%); }
+html[data-theme="dark"] .t3 { background: radial-gradient(60% 48% at 50% 32%, #2B2B30 0%, #151517 62%, #0B0B0D 100%); }
+.t3 canvas { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 2; touch-action: none; cursor: grab; }
+.t3wait { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; text-align: center; padding: 20px; }
+.t3wait b { font-size: 14px; font-weight: 600; color: var(--text2); }
+.t3deg { position: absolute; right: 12px; top: 12px; z-index: 3; height: 28px; min-width: 44px; padding: 0 10px; border-radius: 99px; background: var(--card); color: var(--text); font-size: 12px; font-weight: 700; display: grid; place-items: center; box-shadow: var(--tile-edge); font-variant-numeric: tabular-nums; }
+.t3pod { position: absolute; z-index: 1; pointer-events: none; }
+.t3pod i { position: absolute; display: block; border-radius: 50%; }
+.t3pod .side { left: 0; right: 0; top: 14px; bottom: 0; background: linear-gradient(180deg, #D9D2EE, #C6BCE6); }
+.t3pod .top { left: 0; right: 0; top: 0; bottom: 14px; background: radial-gradient(80% 90% at 45% 35%, #FFFFFF, #F3F0FC 70%, #E7E2F8); }
+.t3pod .ring { left: 9px; right: 9px; top: 5px; bottom: 19px; border: 1.5px solid color-mix(in srgb, var(--accent) 55%, transparent); }
+.t3pod .sh { left: 28%; right: 28%; top: 26%; bottom: 42%; background: radial-gradient(closest-side, rgba(40,30,80,.32), rgba(40,30,80,0)); }
+.t3pod .dot { width: 4px; height: 4px; margin: -2px 0 0 -2px; background: var(--accent); }
+html[data-theme="dark"] .t3pod .side { background: linear-gradient(180deg, #2A2925, #1A1916); }
+html[data-theme="dark"] .t3pod .top { background: radial-gradient(80% 90% at 45% 35%, #3A3934, #24231F 70%, #1B1A17); }
+html[data-theme="dark"] .t3pod .sh { background: radial-gradient(closest-side, rgba(0,0,0,.6), rgba(0,0,0,0)); }
+.t3bar { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+.t3hint { flex: 1; min-width: 0; text-align: center; }
+.t3hint b { display: block; font-size: 14px; font-weight: 700; }
+.t3hint small { display: block; font-size: 12px; color: var(--text3); }
+.bth { width: 40px; height: 40px; border-radius: 10px; object-fit: contain; background: var(--soft); flex: none; }
 .model { position: relative; height: 470px; border-radius: 26px; overflow: hidden; background: radial-gradient(80% 60% at 50% 30%, var(--soft), var(--card)); margin-top: 8px; }
 .model svg.fig { position: absolute; left: 50%; top: 18px; transform: translateX(-50%); height: 440px; opacity: .95; }
 .model .on { position: absolute; left: 50%; transform: translateX(-50%); object-fit: contain; filter: drop-shadow(0 6px 10px rgba(0,0,0,.22)); }

@@ -13,13 +13,15 @@ import { app } from '../app.js';
 ACT.add = () => {
   const ai = anyAI({ vision: true });
   openSheet(`${sheetHead('Add to your closet')}
-  <div class="menu">
-    <button class="mrow press" data-act="camAdd"><span class="mi">${ic('camera', 22, 2)}</span><span><b>Take photos</b><small>One piece, or up to 4 in one photo</small></span></button>
-    <button class="mrow press" data-act="pickAdd"><span class="mi">${ic('image', 22, 2)}</span><span><b>Choose from Photos</b><small>Pick several at once</small></span></button>
-    <button class="mrow press" data-act="pasteAdd"><span class="mi">${ic('paste', 22, 2)}</span><span><b>Paste a cut-out</b><small>iPhone: touch and hold the clothes in Photos › Copy</small></span></button>
-    <button class="mrow press" data-act="buyCheck"><span class="mi" style="background:#2C45CB;color:#fff">${ic('bag', 22, 2)}</span><span><b>Check before you buy</b><small>Photo in the shop: does it go with your clothes?</small></span></button>
+  <div class="bigpick">
+    <button class="bp press" data-act="camAdd"><span class="bpi">${ic('camera', 24, 2)}</span><b>Take photos</b><small>One piece, or up to 4</small></button>
+    <button class="bp press" data-act="pickAdd"><span class="bpi">${ic('image', 24, 2)}</span><b>Choose from Photos</b><small>Pick several at once</small></button>
   </div>
-  <p class="help">${ai ? `Your AI (${esc(by(activeAI({ vision: true }) || S.settings.ai.order[0]))}) names each piece and its colour. ` : 'Tip: connect a free AI in Profile and it names each piece for you. '}For the cleanest cut-out, lay clothes flat on a plain bed or floor in daylight.</p>`, { kind: 'addmenu' });
+  <div class="menu" style="margin-top:10px">
+    <button class="mrow press" data-act="pasteAdd"><span class="mi">${ic('paste', 22, 2)}</span><span><b>Paste a cut-out</b><small>iPhone: touch and hold the clothes in Photos › Copy</small></span></button>
+    <button class="mrow press" data-act="buyCheck"><span class="mi hot">${ic('bag', 22, 2)}</span><span><b>Check before you buy</b><small>Photo in the shop: does it go with your clothes?</small></span></button>
+  </div>
+  <div class="tipbox"><span class="ti">${ic('bulb', 18, 2)}</span><div><b>Tip</b><p>${ai ? `Your AI (${esc(by(activeAI({ vision: true }) || S.settings.ai.order[0]))}) names each piece and its colour. ` : 'Connect a free AI in Profile and it names each piece for you. '}For the cleanest cut-out, lay clothes flat on a plain bed or floor in daylight.</p></div></div>`, { kind: 'addmenu' });
 };
 const closeTop = () => { const t = topSheet(); if (t) t.close(); };
 ACT.camAdd = async () => { closeTop(); const r = await camera({ mode: 'add' }); if (r) process(r.canvases, r.multi); };
@@ -70,7 +72,7 @@ async function pasteImage() {
 }
 
 /* ---------- camera in the app ---------- */
-export function camera({ mode }) {
+export function camera({ mode, onFallback }) {
   return new Promise(async res => {
     const multiOK = mode === 'add';
     let multi = false, stream = null, facing = 'environment', closed = false;
@@ -79,9 +81,9 @@ export function camera({ mode }) {
     el.innerHTML = `<video playsinline muted autoplay></video><img class="still hide" alt="">
       <div class="guide"></div><div class="flash"></div>
       <div class="top"><button data-c="close" aria-label="Close">${ic('x', 20, 2.4)}</button>
-        ${multiOK ? `<div class="mode"><button class="on" data-c="one">One piece</button><button data-c="multi">A few pieces</button></div>` : '<div class="mode"><button class="on" style="pointer-events:none">Check before you buy</button></div>'}
+        ${multiOK ? `<div class="mode"><button class="on" data-c="one">One piece</button><button data-c="multi">A few pieces</button></div>` : `<div class="mode"><button class="on" style="pointer-events:none">${mode === 'back' ? 'Back of the piece' : 'Check before you buy'}</button></div>`}
         <button data-c="flip" aria-label="Switch camera">${ic('flip', 19, 2.2)}</button></div>
-      <div class="hint">${mode === 'buy' ? 'Fill the frame with the piece you’re thinking of buying' : 'Fill the frame with one piece, on a plain background'}</div>
+      <div class="hint">${mode === 'buy' ? 'Fill the frame with the piece you’re thinking of buying' : mode === 'back' ? 'Turn the piece over and fill the frame with its back' : 'Fill the frame with one piece, on a plain background'}</div>
       <div class="bar"><button class="side" data-c="lib" aria-label="Choose from Photos">${ic('image', 22, 2)}</button><button class="shutter" data-c="shoot" aria-label="Take photo"><span></span></button><span class="side" style="opacity:0"></span></div>`;
     document.body.appendChild(el);
     const video = $('video', el);
@@ -105,7 +107,7 @@ export function camera({ mode }) {
         const files = await pickFilesCapture();
         if (files.length) {
           const c = toCanvas(await loadImage(files[0]), 1800);
-          if (mode === 'buy') buyFlow(c); else process([c], false);
+          if (onFallback) onFallback(c); else if (mode === 'buy') buyFlow(c); else process([c], false);
         }
       }
     }
@@ -145,7 +147,7 @@ export function camera({ mode }) {
         finish({ canvases: [fit(cv, 1800)], multi });
       }
     });
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { finish(null); const files = await pickFilesCapture(); if (files.length) { const c = toCanvas(await loadImage(files[0]), 1800); if (mode === 'buy') buyFlow(c); else process([c], false); } return; }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { finish(null); const files = await pickFilesCapture(); if (files.length) { const c = toCanvas(await loadImage(files[0]), 1800); if (onFallback) onFallback(c); else if (mode === 'buy') buyFlow(c); else process([c], false); } return; }
     start();
   });
 }

@@ -2,8 +2,9 @@
 import { $, esc, ic, ACT, toast, openSheet, sheetHead, topSheet, dayKey, shortDate, sleep } from '../util.js';
 import { S, saveLook, deleteLook, savedLook, logWear, unlogWear, wornOn, putBlob, blobURL, delBlob, saveSettings, imgOf } from '../store.js';
 import { fromIds, rescore, context, why, lookName, piecesOf, OCC } from '../engine.js';
-import { bento, isCut } from '../ui.js';
-import { lookBoard, loadImage, toCanvas, fit, toBlob } from '../images.js';
+import { bento, isCut, theme } from '../ui.js';
+import { lookBoard, loadImage, toCanvas, fit, toBlob, canvasOf } from '../images.js';
+import { buildScene, makeTurn, dragTurn } from '../tryon3d.js';
 import { pickFiles } from './add.js';
 import { app } from '../app.js';
 import { T, resetToday } from './today.js';
@@ -28,7 +29,7 @@ async function body(l, o = {}) {
   const tryURL = l.saved && l.saved.tryon ? await blobURL(l.saved.tryon) : '';
   return `${sheetHead(l.name, `${l.occasion} · ${l.score}% match${worn ? ' · worn ' + shortDate(o.day) : ''}`)}
   ${bento(l, { big: true })}
-  <p class="why">${esc((worn && worn.why) || l.why)}</p>
+  <div class="tipbox"><span class="ti">${ic('bulb', 18, 2)}</span><div><b>Why it works</b><p class="why">${esc((worn && worn.why) || l.why)}</p></div></div>
   ${tryURL ? `<div class="h3">On you</div><img src="${tryURL}" alt="You in this look" style="width:100%;border-radius:22px">` : ''}
   <div class="acts">
     ${isToday ? `<button class="btn sec">${ic('check', 18, 2.6)}Wearing today</button>` : `<button class="btn press" data-act="lkWear">Wear today</button>`}
@@ -113,24 +114,105 @@ export function download(blob, name) {
 }
 
 /* ---------- try on: free only ---------- */
-const FIG = (fill) => `<svg class="fig" viewBox="0 0 300 470" aria-hidden="true"><g fill="${fill}">
-  <circle cx="150" cy="38" r="23"/><rect x="140" y="56" width="20" height="18" rx="6"/>
-  <path d="M96 84c10-9 30-13 54-13s44 4 54 13l14 64c1 6-3 9-8 8l-10-3 2 92H98l2-92-10 3c-5 1-9-2-8-8z"/>
-  <path d="M84 90c-8 30-12 70-12 112 0 10 12 12 14 2l12-84zM216 90c8 30 12 70 12 112 0 10-12 12-14 2l-12-84z"/>
-  <path d="M104 240h44l-6 192c0 8-22 8-22 0zM152 240h44l-16 192c0 8-22 8-22 0z"/></g></svg>`;
-function modelView(l) {
-  const dark = document.documentElement.getAttribute('data-theme') === 'dark';
-  const im = (it, css) => it ? `<img class="on ${isCut(it) ? '' : 'ph'}" src="${esc(imgOf(it))}" style="${css}" alt="${esc(it.name)}">` : '';
-  const shorts = l.bottom && l.bottom.sub === 'shorts';
-  return `<div class="model">${FIG(dark ? '#2B2B30' : '#E2DED6')}
-    ${im(l.bottom, `top:${shorts ? 226 : 222}px;height:${shorts ? 120 : 212}px;width:118px`)}
-    ${im(l.shoes, 'top:418px;height:46px;width:128px')}
-    ${im(l.top, `top:66px;height:${l.outer ? 168 : 184}px;width:${l.outer ? 150 : 172}px;z-index:2`)}
-    ${im(l.outer, 'top:62px;height:186px;width:188px;z-index:3')}
-    ${l.acc && isCut(l.acc) ? im(l.acc, 'top:236px;left:78%;height:34px;width:34px;z-index:4') : ''}
-  </div>
-  <p class="help" style="text-align:center">A quick paper-doll preview. Free and unlimited. Cut-out pieces look best.</p>`;
+/* on a model: your own pictures on a mannequin (or on their own), in 3D, turned all the way round */
+function modelView() {
+  const body = S.settings.tryon.body !== false;
+  return `<div class="t3 noswipe" id="t3"><div class="t3pod" id="t3pod"></div><canvas aria-label="The look in 3D. Drag to turn it"></canvas>
+    <div class="t3wait" id="t3wait"><span class="spin lg"></span><b>${body ? 'Dressing the mannequin…' : 'Getting the clothes ready…'}</b></div><span class="t3deg" id="t3deg">0°</span></div>
+  <div class="t3bar"><button class="ibtn press" data-act="t3Step" data-v="-90" aria-label="Turn left">${ic('ccw', 19, 2.1)}</button>
+    <div class="t3hint"><b>Drag to turn</b><small>All the way round, 360°</small></div>
+    <button class="ibtn press" data-act="t3Step" data-v="90" aria-label="Turn right">${ic('refresh', 19, 2.1)}</button></div>
+  <div class="acts" style="margin-top:12px"><button class="btn sec sm press" data-act="t3Body" style="white-space:nowrap;padding:0 12px">${ic('person', 18, 2)}${body ? 'Hide mannequin' : 'Show mannequin'}</button><button class="btn sm press" data-act="t3Save">${ic('download', 18, 2)}Save picture</button></div>
+  <p class="help" id="t3note" style="text-align:center"></p>`;
 }
+const T3_PIECES = ['top', 'outer', 'bottom', 'shoes', 'acc'];
+function stop3d(t) {
+  if (!t || !t.t3) return;
+  t.t3.dead = true;
+  cancelAnimationFrame(t.t3.raf);
+  if (t.t3.stopDrag) t.t3.stopDrag();
+  if (t.t3.T) t.t3.T.dispose();
+  t.t3 = null;
+}
+const listNames = a => a.length > 1 ? a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1] : a[0] || '';
+async function mount3d(t) {
+  const host = $('#t3', t.el); if (!host) return;
+  const canvas = $('canvas', host), dark = theme() === 'dark';
+  const st = { angle: 0, dead: false, raf: 0 };
+  t.t3 = st;
+  let T = null;
+  try { T = makeTurn(canvas, { fill: .86, cy: .03, light: [-.5, .65, .85], rim: dark ? .2 : .04, rimColor: dark ? [1, .93, .82] : [1, 1, 1] }); } catch (e) { T = null; }
+  if (!T) { $('#t3wait', host).innerHTML = '<b>3D isn’t available on this browser</b>'; return; }
+  st.T = T;
+  const pieces = {};
+  for (const k of T3_PIECES) {
+    const it = t.look[k]; if (!it) continue;
+    pieces[k] = { src: imgOf(it), cut: isCut(it), sub: it.sub, name: it.name.toLowerCase(), back: it.back ? await blobURL(it.back) : '', backCut: !!it.backCut };
+  }
+  let r;
+  try { await sleep(30); r = await buildScene(pieces, { body: S.settings.tryon.body !== false }); }
+  catch (e) { console.error(e); if (!st.dead) $('#t3wait', host).innerHTML = '<b>Couldn’t make the 3D view</b>'; return; }
+  if (st.dead) return;
+  T.setScene(r.meshes);
+  const pod = $('#t3pod', host), deg = $('#t3deg', host);
+  const draw = () => {
+    if (st.dead) return;
+    T.draw(st.angle, 4);
+    const a = ((Math.round(st.angle) % 360) + 360) % 360;
+    deg.textContent = a + '°';
+    const f = T.project(150, 597), rx = 110, ry = 24;
+    pod.style.cssText = `left:${f.x - rx}px;top:${f.y - ry + 3}px;width:${rx * 2}px;height:${ry * 2 + 14}px`;
+    let h = `<i class="side"></i><i class="top"></i><i class="ring"></i><i class="sh"></i>`;
+    for (let i = 0; i < 24; i++) {
+      const q = (i * 15 + st.angle) * Math.PI / 180, z = Math.cos(q);
+      if (z > .05) h += `<i class="dot" style="left:${rx + Math.sin(q) * (rx - 10)}px;top:${ry + z * (ry - 5)}px;opacity:${.3 + .7 * z}"></i>`;
+    }
+    pod.innerHTML = h;
+  };
+  st.draw = draw;
+  $('#t3wait', host).remove();
+  draw();
+  st.stopDrag = dragTurn(canvas, st, draw, () => { cancelAnimationFrame(st.raf); });
+  const notes = [];
+  if (r.info.guessed.length) notes.push('The backs are a guess. To see a piece’s real back, add a back photo on its page.');
+  if (r.info.flat.length) notes.push(`The ${listNames(r.info.flat)} has no clean cut-out, so it shows as a photo.`);
+  $('#t3note', t.el).textContent = notes.join(' ');
+  // one slow turn when it opens, so you see it goes all the way round
+  if (!S.cache.spun3d) { S.cache.spun3d = 1; spinTo(st, 360, 2600, () => { st.angle = 0; draw(); }); }
+}
+function spinTo(st, to, ms, done) {
+  cancelAnimationFrame(st.raf);
+  const from = st.angle, t0 = performance.now();
+  const step = now => {
+    if (st.dead) return;
+    const k = Math.min(1, (now - t0) / ms), e = k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+    st.angle = from + (to - from) * e; st.draw();
+    if (k < 1) st.raf = requestAnimationFrame(step); else if (done) done();
+  };
+  st.raf = requestAnimationFrame(step);
+}
+ACT.t3Step = el => { const t = trySheet(); if (!t || !t.t3 || !t.t3.draw) return; spinTo(t.t3, Math.round((t.t3.angle + +el.dataset.v) / 90) * 90, 520); };
+ACT.t3Body = async () => {
+  const t = trySheet(); if (!t) return;
+  S.settings.tryon.body = S.settings.tryon.body === false;
+  saveSettings();
+  await drawTry(t);
+};
+ACT.t3Save = async () => {
+  const t = trySheet(); if (!t || !t.t3 || !t.t3.draw) return;
+  const src = $('#t3 canvas', t.el), dark = theme() === 'dark';
+  t.t3.draw();
+  const W = 1080, H = Math.round(W * src.height / src.width), c = canvasOf(W, H), x = c.getContext('2d');
+  const g = x.createRadialGradient(W / 2, H * .34, 20, W / 2, H * .34, H * .8);
+  g.addColorStop(0, dark ? '#2B2B30' : '#FFFFFF'); g.addColorStop(.6, dark ? '#151517' : '#EEEAFC'); g.addColorStop(1, dark ? '#0B0B0D' : '#E3DCFA');
+  x.fillStyle = g; x.fillRect(0, 0, W, H);
+  x.drawImage(src, 0, 0, W, H);
+  x.font = '600 30px Inter, sans-serif'; x.fillStyle = dark ? 'rgba(246,243,236,.55)' : 'rgba(23,20,43,.45)';
+  x.fillText(`kashkha · ${t.look.name}`, 44, H - 44);
+  const blob = await toBlob(c, 'image/jpeg', .92), file = new File([blob], 'kashkha-try-on.jpg', { type: 'image/jpeg' });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file], title: t.look.name }); } catch (e) { /* closed */ } }
+  else download(blob, 'kashkha-try-on.jpg');
+};
 const PROMPT = l => `Dress the person in the first photo in the outfit shown in the second photo: ${piecesOf(l).map(p => p.name.toLowerCase()).join(', ')}. Keep their face, hair, body, pose and the background exactly the same. Make it a realistic full-length photo.`;
 async function meView(l) {
   const ph = S.settings.tryon.photo ? await blobURL(S.settings.tryon.photo) : '';
@@ -150,16 +232,27 @@ async function meView(l) {
     <div class="field"><span>Words for Gemini (copied when you send)</span><div class="card" style="font-size:13px;line-height:1.5;color:var(--text2)">${esc(PROMPT(l))}</div></div>
     <div class="tlinks"><button data-act="tryPhoto">${ic('image', 15, 2)}Change my photo</button><button data-act="tryCopy">${ic('paste', 15, 2)}Copy words</button></div>`;
 }
+export async function openTryOn(ids) {
+  const l = lookOf(ids);
+  if (!l) { toast('This look has a piece that was deleted'); return; }
+  await showTry(l);
+}
+async function showTry(look) {
+  let t = null;
+  t = openSheet('', { kind: 'tryon', onClose: () => stop3d(t) });
+  t.look = look; t.mode = 'model';
+  await drawTry(t);
+}
 ACT.tryOn = async () => {
   const s = lookSheet(); if (!s) return;
-  const t = openSheet('', { kind: 'tryon' });
-  t.look = s.look; t.mode = t.mode || 'model';
-  await drawTry(t);
+  await showTry(s.look);
 };
 async function drawTry(t) {
+  stop3d(t);
   t.el.innerHTML = `<div class="grab"></div>${sheetHead('Try on', t.look.name)}
-  <div class="seg" style="margin-top:6px"><button class="${t.mode === 'model' ? 'on' : ''}" data-act="tryMode" data-v="model">On a model</button><button class="${t.mode === 'me' ? 'on' : ''}" data-act="tryMode" data-v="me">On me</button></div>
-  ${t.mode === 'model' ? modelView(t.look) : await meView(t.look)}`;
+  <div class="seg" style="margin-top:6px"><button class="${t.mode === 'model' ? 'on' : ''}" data-act="tryMode" data-v="model">On a model · 360°</button><button class="${t.mode === 'me' ? 'on' : ''}" data-act="tryMode" data-v="me">On me</button></div>
+  ${t.mode === 'model' ? modelView() : await meView(t.look)}`;
+  if (t.mode === 'model') mount3d(t);
 }
 const trySheet = () => { const t = topSheet(); return t && t.mode ? t : null; };
 ACT.tryMode = async el => { const t = trySheet(); if (!t) return; t.mode = el.dataset.v; await drawTry(t); };

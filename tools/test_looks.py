@@ -7,7 +7,8 @@ with sync_playwright() as p:
     page.goto('http://127.0.0.1:8765/'); page.wait_for_timeout(900)
     page.get_by_text('Try it with a sample closet').click(); page.wait_for_timeout(1500)
     page.locator('[data-act="profile"].logo').first.click(); page.wait_for_timeout(800)
-    ok('four looks to pick', page.locator('[data-act="lookSet"]').count() == 4)
+    ok('five looks to pick', page.locator('[data-act="lookSet"]').count() == 5)
+    ok('Lilac is the look by default', page.evaluate("document.documentElement.dataset.look") == 'lilac' and page.locator('[data-act="lookSet"][data-v="lilac"].on').count() == 1)
     page.locator('[data-act="lookSet"][data-v="noir"]').click(); page.wait_for_timeout(500)
     ok('Noir applied', page.evaluate("document.documentElement.dataset.look") == 'noir')
     page.locator('[data-act="themeSet"][data-v="dark"]').click(); page.wait_for_timeout(400)
@@ -17,9 +18,16 @@ with sync_playwright() as p:
     page.locator('[data-tab="looks"]').first.click(); page.wait_for_timeout(1200)
     page.locator('.lgrid .lk').first.click(); page.wait_for_timeout(1000)
     shot(page, '99f-noir-look-sheet')
-    for look in ['glass', 'editorial', 'bento']:
+    for look in ['glass', 'editorial', 'bento', 'lilac']:
         page.evaluate("l => import('./js/store.js').then(s => import('./js/app.js').then(a => { s.S.settings.look = l; a.applyTheme(); }))", look); page.wait_for_timeout(300)
         shot(page, f'99f-{look}-look-sheet')
+    # someone who had picked a look before 1.0.9 moves to Lilac once, then keeps what they pick
+    page.evaluate("import('./js/store.js').then(s => { s.S.settings.look = 'noir'; delete s.S.settings.lookV; s.saveSettings(true); })"); page.wait_for_timeout(500)
+    page.reload(); page.wait_for_timeout(1500)
+    ok('old users move to Lilac once', page.evaluate("document.documentElement.dataset.look") == 'lilac')
+    page.evaluate("import('./js/store.js').then(s => import('./js/app.js').then(a => { s.S.settings.look = 'noir'; s.saveSettings(true); a.applyTheme(); }))"); page.wait_for_timeout(500)
+    page.reload(); page.wait_for_timeout(1500)
+    ok('a look picked after that is kept', page.evaluate("document.documentElement.dataset.look") == 'noir')
     print('\n'.join(e for e in errs if '404' not in e and '429' not in e) or 'no errors')
     br.close()
 srv.shutdown()

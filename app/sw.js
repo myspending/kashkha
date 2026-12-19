@@ -1,7 +1,7 @@
 /* Kashkha · works offline. Made by tools/release.py: don't edit the list by hand. */
-const VERSION = '1.0.8';
+const VERSION = '1.0.9';
 const RELEASED = '2026-12-19';
-const NOTES = 'Deals filter: a button with tick boxes for any countries and brands|A bigger Deals button on Today, with the number of new deals|Saving your GitHub key now checks that it works';
+const NOTES = 'New look: lavender and purple, or black and gold in dark mode|Try on: a mannequin you can turn all the way round (360°)|Add a back photo to a piece to see its real back|Quick actions and your numbers on Today';
 const CACHE = 'kashkha-' + VERSION;
 const FILES = [
   "./",
@@ -24,6 +24,7 @@ const FILES = [
   "assets/samples/trousers-charcoal.webp",
   "assets/samples/watch-brown.webp",
   "css/app.css",
+  "css/lilac.css",
   "css/looks.css",
   "fonts/brico-700.woff2",
   "fonts/brico-800.woff2",
@@ -45,6 +46,7 @@ const FILES = [
   "js/palette.js",
   "js/samples.js",
   "js/store.js",
+  "js/tryon3d.js",
   "js/ui.js",
   "js/util.js",
   "js/views/add.js",

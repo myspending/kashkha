@@ -87,7 +87,7 @@ export function render(args = {}) {
     <label class="field"><span>Anything else for your stylist</span><textarea class="inp" data-notes rows="2" maxlength="300" placeholder="e.g. No shorts outside the gym. I like slim fits.">${esc(s.notes)}</textarea></label>
   </div>`)}
 
-  ${section('Appearance', `<div class="looks">${Object.entries(LOOKS).map(([k, l]) => `<button class="lp press ${(st.look || 'bento') === k ? 'on' : ''}" data-act="lookSet" data-v="${k}" aria-label="${esc(l.name)}"><span class="mini ${k}"><i class="t"></i><span class="g"><i></i><i></i><i></i><i></i></span><i class="b"></i></span><b>${esc(l.name)}</b><small>${esc(l.sub)}</small></button>`).join('')}</div>
+  ${section('Appearance', `<div class="looks">${Object.entries(LOOKS).map(([k, l]) => `<button class="lp press ${(st.look || 'lilac') === k ? 'on' : ''}" data-act="lookSet" data-v="${k}" aria-label="${esc(l.name)}"><span class="mini ${k}"><i class="t"></i><span class="g"><i></i><i></i><i></i><i></i></span><i class="b"></i></span><b>${esc(l.name)}</b><small>${esc(l.sub)}</small></button>`).join('')}</div>
     <div class="seg" style="margin-top:12px">${[['auto', 'Automatic'], ['light', 'Light'], ['dark', 'Dark']].map(([k, n]) => `<button class="${st.theme === k ? 'on' : ''}" data-act="themeSet" data-v="${k}">${n}</button>`).join('')}</div><p class="help">Automatic follows your iPhone.</p>`)}
 
   ${section('AI', `<p class="help" style="margin-top:0">Kashkha uses AI to name your clothes, pick the day’s look and chat. Your keys stay on this iPhone. They’re never in backups.</p>

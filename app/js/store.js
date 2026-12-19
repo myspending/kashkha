@@ -45,7 +45,7 @@ export const COUNTRIES = ['Egypt', 'Iraq', 'Bahrain', 'UAE', 'Saudi Arabia', 'Ku
 export const S = { items: [], looks: [], history: [], chat: [], settings: null, usage: {}, cache: {} };
 
 export const DEFAULT_SETTINGS = () => ({
-  name: '', theme: 'auto', look: 'bento', onboarded: false, ghKey: '', ghKeyOk: 0,
+  name: '', theme: 'auto', look: 'lilac', onboarded: false, ghKey: '', ghKeyOk: 0,
   style: { likes: [], avoid: [], vibes: ['Smart casual'], notes: '' },
   ai: {
     order: ['gemini', 'claude'], auto: true,
@@ -79,6 +79,8 @@ export async function load() {
   // Google stopped the 2.x models for new keys (Dec 2026)
   if (/^gemini-2\./.test(S.settings.ai.gemini.model)) S.settings.ai.gemini.model = 'gemini-helium';
   if (/^gemini-2\./.test(S.settings.ai.gemini.backup || '')) S.settings.ai.gemini.backup = 'gemini-flash-lite-latest';
+  // 1.0.9: the new Lilac look becomes everyone's look once (the others stay in Profile › Appearance)
+  if ((S.settings.lookV || 0) < 2) { S.settings.look = 'lilac'; S.settings.lookV = 2; saveSettings(); }
   // GitHub Models closed on 30 July 2026
   delete S.settings.ai.github;
   S.settings.ai.order = S.settings.ai.order.filter(p => p === 'gemini' || p === 'claude');
@@ -147,6 +149,7 @@ export async function deleteItem(id) {
   if (!it) return;
   await del('items', id);
   if (it.img) await delBlob(it.img);
+  if (it.back) await delBlob(it.back);
   S.items = S.items.filter(i => i.id !== id);
   // looks that used it are no longer whole
   for (const l of S.looks.filter(l => l.items.includes(id))) await deleteLook(l.id, true);

@@ -180,7 +180,7 @@ def open_page(p, dark=False, w=390, h=844):
     ctx.route(re.compile(r'https://api\.github\.com/.*'), github_api)
     page = ctx.new_page()
     errs = []
-    page.on('console', lambda m: errs.append(f'console.{m.type}: {m.text}') if m.type in ('error', 'warning') else None)
+    page.on('console', lambda m: errs.append(f'console.{m.type}: {m.text}') if m.type in ('error', 'warning') and 'GPU stall due to ReadPixels' not in m.text else None)
     page.on('pageerror', lambda e: errs.append(f'pageerror: {e}'))
     return br, ctx, page, errs
 
