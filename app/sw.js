@@ -1,7 +1,7 @@
 /* Kashkha · works offline. Made by tools/release.py: don't edit the list by hand. */
-const VERSION = '1.0.3';
+const VERSION = '1.0.4';
 const RELEASED = '2026-12-19';
-const NOTES = 'Waits longer for Gemini and checks your key with Flash-Lite when Helium is slow|Clearer messages when something goes wrong';
+const NOTES = 'Erase everything now asks for a 4-digit PIN|Restoring a backup asks for it too';
 const CACHE = 'kashkha-' + VERSION;
 const FILES = [
   "./",
@@ -50,6 +50,7 @@ const FILES = [
   "js/views/item.js",
   "js/views/look.js",
   "js/views/looks.js",
+  "js/views/pin.js",
   "js/views/profile.js",
   "js/views/shop.js",
   "js/views/stylist.js",

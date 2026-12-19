@@ -462,3 +462,21 @@ html[data-theme="dark"] #toast button { color: #8A6A2C; }
   .sheet { max-width: 560px; margin: 0 auto; }
   body { background: var(--bg); }
 }
+
+/* PIN keypad */
+.pin { text-align: center; padding: 4px 0 2px; }
+.pin-ic { width: 52px; height: 52px; border-radius: 16px; background: var(--soft); display: grid; place-items: center; margin: 2px auto 10px; }
+.pin h2 { font: 800 22px/1.15 Bricolage, Inter, sans-serif; letter-spacing: -.02em; }
+.pin > p { color: var(--text3); font-size: 13.5px; margin: 6px auto 0; max-width: 300px; }
+.dots { display: flex; justify-content: center; gap: 18px; margin: 22px 0 8px; }
+.dots i { width: 14px; height: 14px; border-radius: 99px; box-shadow: inset 0 0 0 2px var(--text3); transition: background .15s, box-shadow .15s; }
+.dots i.on { background: var(--text); box-shadow: inset 0 0 0 2px var(--text); }
+.dots.shake { animation: pinShake .42s; }
+@keyframes pinShake { 15%, 55% { transform: translateX(-10px); } 35%, 75% { transform: translateX(10px); } }
+.pin .err { color: #D93A3F; font-size: 13px; font-weight: 600; min-height: 20px; }
+.keys { display: grid; grid-template-columns: repeat(3, 74px); gap: 12px 26px; justify-content: center; margin-top: 6px; }
+.keys button { width: 74px; height: 74px; border-radius: 99px; background: var(--soft); font: 500 28px Inter, system-ui, sans-serif; display: grid; place-items: center; transition: background .12s, transform .12s; }
+.keys button:active { background: var(--soft2); transform: scale(.94); }
+.keys button.ghost { background: transparent; }
+.pin-forgot { margin-top: 16px; }
+.pin-help { max-width: 320px; margin: 8px auto 0; }

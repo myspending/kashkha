@@ -39,11 +39,15 @@ with sync_playwright() as p:
     data = json.load(open(path))
     print('backup items:', len(data['items']), 'keys empty:', all(not data['settings']['ai'][k]['key'] for k in ('gemini', 'github', 'claude')), 'size KB:', os.path.getsize(path) // 1024)
     # erase, then restore
-    tap(page, '[data-act="eraseAll"]', 500); tap(page, '.sheet.in [data-c="1"]', 1200)
+    tap(page, '[data-act="eraseAll"]', 700)
+    for _ in range(2):
+        for d in '2580': page.locator(f'.sheet.in [data-k="{d}"]').last.click(); page.wait_for_timeout(60)
+        page.wait_for_timeout(800)
+    tap(page, '.sheet.in [data-c="1"]', 1200)
     print('after erase items:', state(page, "document.querySelectorAll('.tile').length"), 'onboarding:', page.locator('text=Your closet,').count())
     tap(page, '[data-act="profile"]', 800)
     with page.expect_file_chooser() as fc:
-        tap(page, '[data-act="restore"]', 200)
+        tap(page, '[data-act="restore"]', 200)    # PIN was erased with everything else
     fc.value.set_files(path); page.wait_for_timeout(600)
     tap(page, '.sheet.in [data-c="1"]', 1500)
     print('after restore toast:', page.locator('#toast').inner_text())
