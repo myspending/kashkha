@@ -29,17 +29,16 @@ function liteHTML() {
   return `<div class="meta" style="margin-top:12px"><span><b style="color:var(--text)">Backup: ${esc(pretty(g.backup))}</b></span><span>used when ${esc(pretty(g.model))} is full</span></div>${meterHTML(lu)}`;
 }
 function aiCard(p, i, n) {
-  const cfg = S.settings.ai[p], Pr = PROVIDERS[p], u = usage(p);
+  const cfg = S.settings.ai[p], Pr = PROVIDERS[p], u = usage(p), open = P.open[p];
   const liteOK = p === 'gemini' && cfg.backup && !usage('gemini-lite').full;
   const pill = !cfg.key ? '<span class="pill off">Not set</span>'
     : u.fullUntil && liteOK ? '<span class="pill ok">Using Flash-Lite</span>'
     : u.fullUntil ? `<span class="pill warn">Full until ${timeOf(u.fullUntil)}</span>`
-      : u.err && u.err !== 'full' ? '<span class="pill warn">Check key</span>'
+      : u.err && u.err !== 'full' ? `<span class="pill warn">${u.errKind === 'auth' ? 'Check key' : u.errKind === 'model' ? 'Pick a model' : u.errKind === 'network' ? 'Can’t reach' : 'Try again'}</span>`
         : Pr.free && u.left === 0 ? '<span class="pill warn">Your daily limit</span>' : '<span class="pill ok">Ready</span>';
   const meter = Pr.free
     ? (p === 'gemini' ? `<div class="meta" style="margin-top:8px"><span><b style="color:var(--text)">Main: ${esc(pretty(cfg.model))}</b></span></div>` : '') + meterHTML(u) + (p === 'gemini' ? liteHTML() : '')
     : `<div class="meta"><span>Paid per use · ${plural(u.used, 'request')} today</span><span>${u.total ? plural(u.total, 'request') + ' in all' : ''}</span></div>`;
-  const open = P.open[p];
   const models = p === 'gemini' && S.cache.geminiModels && S.cache.geminiModels.length ? [...new Set([cfg.model, ...S.cache.geminiModels])] : [...new Set([cfg.model, ...Pr.models])];
   return `<div class="ai-card" id="ai-${p}">
     <div class="top"><span class="ai-logo" style="background:${Pr.color}">${Pr.letter}</span>
@@ -47,6 +46,7 @@ function aiCard(p, i, n) {
       <div class="order-btns"><button data-act="aiUp" data-p="${p}" ${i === 0 ? 'disabled style="opacity:.3"' : ''} aria-label="Move up">${ic('up', 15, 2.4)}</button><button data-act="aiDown" data-p="${p}" ${i === n - 1 ? 'disabled style="opacity:.3"' : ''} aria-label="Move down">${ic('down', 15, 2.4)}</button></div></div>
     ${cfg.key ? meter : ''}
     ${u.err && u.err !== 'full' && cfg.key ? `<p class="help" style="color:var(--warn)">${esc(u.err)}</p>` : ''}
+    ${!(open || !cfg.key) && P.testMsg[p] && P.testMsg[p].ok && P.testMsg[p].msg !== 'Connected' ? `<p class="help" style="color:var(--good);font-weight:600">${esc(P.testMsg[p].msg)}</p>` : ''}
     ${open || !cfg.key ? `
       <label class="field"><span>${p === 'github' ? 'Token' : 'API key'}</span><input class="inp" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" data-key="${p}" value="${esc(cfg.key)}" placeholder="${Pr.keyHint}"></label>
       <div class="kv" style="margin-top:10px">

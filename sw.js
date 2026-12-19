@@ -1,7 +1,7 @@
 /* Kashkha · works offline. Made by tools/release.py: don't edit the list by hand. */
-const VERSION = '1.0.2';
+const VERSION = '1.0.3';
 const RELEASED = '2026-12-19';
-const NOTES = 'Accepts Google’s new AQ. keys and explains where to copy them';
+const NOTES = 'Waits longer for Gemini and checks your key with Flash-Lite when Helium is slow|Clearer messages when something goes wrong';
 const CACHE = 'kashkha-' + VERSION;
 const FILES = [
   "./",
