@@ -56,11 +56,11 @@ with sync_playwright() as p:
     tap(page, '[data-act="toList"]', 500)
     tap(page, '[data-act="shopTab"][data-v="deals"]', 1500); hide_toast(page); shot(page, '71-shop-deals')
     tap(page, '[data-act="shopTab"][data-v="list"]', 500); shot(page, '72-shop-list')
-    # Gemini full: switches to GitHub Models
+    # Gemini full: switches to Claude
     os.environ['GEMINI_429'] = 'all'
     tap(page, '[data-act="back"]', 400); tap(page, '[data-act="profile"]', 800)
-    page.locator('#ai-github [data-act="aiOpen"]').count() and tap(page, '#ai-github [data-act="aiOpen"]', 400)
-    page.locator('[data-key="github"]').fill('github_pat_TEST'); tap(page, '[data-act="aiTest"][data-p="github"]', 1500)
+    page.locator('#ai-claude [data-act="aiOpen"]').count() and tap(page, '#ai-claude [data-act="aiOpen"]', 400)
+    page.locator('[data-key="claude"]').fill('sk-ant-TEST'); tap(page, '[data-act="aiTest"][data-p="claude"]', 1500)
     tap(page, '[data-act="back"]', 300); tap(page, '[data-tab="stylist"]', 600)
     page.locator('#chIn').fill('Something for a family visit')
     tap(page, '[data-act="chSend"]', 2500)

@@ -37,7 +37,7 @@ with sync_playwright() as p:
         tap(page, '[data-act="backup"]', 1500)
     path = '/tmp/kashkha-backup.json'; dl.value.save_as(path)
     data = json.load(open(path))
-    print('backup items:', len(data['items']), 'keys empty:', all(not data['settings']['ai'][k]['key'] for k in ('gemini', 'github', 'claude')), 'size KB:', os.path.getsize(path) // 1024)
+    print('backup items:', len(data['items']), 'keys empty:', all(not data['settings']['ai'][k]['key'] for k in ('gemini', 'claude')), 'size KB:', os.path.getsize(path) // 1024)
     # erase, then restore
     tap(page, '[data-act="eraseAll"]', 700)
     for _ in range(2):

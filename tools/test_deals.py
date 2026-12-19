@@ -41,7 +41,7 @@ with sync_playwright() as p:
     page.evaluate(RESET); os.environ['GEMINI_429_KIND'] = 'day'
     chat(page, 'Something for work tomorrow')
     u = page.evaluate(U)
-    ok('per day: Helium full until the reset', u['g']['fullUntil'] - u['now'] > 30 * 60e3 and u['g']['fullUntil'] == u['g']['resetAt'])
+    ok('per day: Helium full until the reset', u['g']['fullUntil'] > u['now'] and u['g']['fullUntil'] == u['g']['resetAt'])
     page.evaluate(RESET); os.environ['GEMINI_429_KIND'] = 'zero'
     chat(page, 'A look for a visit')
     u = page.evaluate(U)

@@ -80,7 +80,7 @@ with sync_playwright() as p:
     # profile: AI order and removal, style chips, update available
     tap(page, '[data-act="profile"]', 700)
     tap(page, '[data-act="aiDown"][data-p="gemini"]', 300)
-    ok('order changed', page.locator('.ai-card').first.get_attribute('id') == 'ai-github')
+    ok('order changed', page.locator('.ai-card').first.get_attribute('id') == 'ai-claude')
     tap(page, '[data-act="vibe"][data-v="Minimal"]', 300); tap(page, '[data-act="likeC"][data-v="navy"]', 300); tap(page, '[data-act="avoidC"][data-v="navy"]', 300)
     page.locator('[data-act="checkUpdate"]').scroll_into_view_if_needed(); tap(page, '[data-act="checkUpdate"]', 1400)
     shot(page, '95-update-available')

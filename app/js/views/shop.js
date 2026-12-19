@@ -4,7 +4,7 @@ import { S, saveSettings, saveCache } from '../store.js';
 import { shoppingGaps, dontBuy } from '../engine.js';
 import { colorOf, tint } from '../palette.js';
 import { anyAI, findDeals } from '../ai.js';
-import { feed, feedState, loadFeed, mine, markSeen } from '../deals.js';
+import { feed, feedState, loadFeed, mine, markSeen, judge, canJudge } from '../deals.js';
 import { theme, by, glyph } from '../ui.js';
 import { app } from '../app.js';
 
@@ -43,14 +43,20 @@ function feedBlock(f, st) {
   if (!f) return st.busy ? '<div class="working" style="padding:28px 0"><span class="spin lg"></span><p>Getting the latest deals…</p></div>' : '';
   if (f.missing || !f.items) return '';
   const m = mine(f);
+  const note = st.judging ? `<p class="help" style="display:flex;gap:8px;align-items:center"><span class="spin" style="width:13px;height:13px;border-width:2px"></span>Gemini is checking new headlines…</p>`
+    : !canJudge() ? '<p class="help">Showing only clear matches. Connect Gemini (free) in Profile › AI and it will pick the real deals from all the news.</p>'
+      : st.judgeErr ? `<p class="help">Gemini couldn’t check new headlines right now (${esc(st.judgeErr.slice(0, 120))}), so these are only clear matches.</p>` : '';
   return `<div class="feedhead"><span>${ic('bell', 15, 2.2)}Sale news · updated ${esc(ago(f.updated))}</span><button class="btn xs sec" data-act="dealsRefresh" ${st.busy ? 'disabled' : ''}>${st.busy ? '<span class="spin" style="width:13px;height:13px;border-width:2px"></span>' : 'Refresh'}</button></div>
   ${st.err ? `<div class="warnbox">${ic('info', 18, 2.2)}<div><b>Showing the last list</b><p>${esc(st.err)}</p></div></div>` : ''}
-  ${m.brand.length ? m.brand.slice(0, 30).map(dealCard).join('') : '<p class="help">No sale news for your brands in the last 3 weeks.</p>'}
+  ${note}
+  ${m.brand.length ? m.brand.slice(0, 30).map(dealCard).join('') : st.judging && m.waiting ? '' : '<p class="help">No sale news for your brands in the last 3 weeks.</p>'}
   ${m.events.length ? `<div class="h3">Sale events</div>${m.events.slice(0, 10).map(dealCard).join('')}` : ''}`;
 }
 function deals() {
   const d = S.settings.deals, f = feed(), st = feedState(), c = S.cache.deals;
-  if (!st.busy && (!f || Date.now() - f.at > 20 * 60e3)) loadFeed().then(() => { if (app.ui.sub === 'shop' && app.ui.args.tab === 'deals') app.render({ same: true }); });
+  const again = () => { if (app.ui.sub === 'shop' && app.ui.args.tab === 'deals') app.render({ same: true }); };
+  if (!st.busy && (!f || Date.now() - f.at > 20 * 60e3)) loadFeed().then(() => { again(); judge().then(j => j && again()); });
+  else if (!st.judging && f && f.items) judge().then(j => j && again());
   markSeen();
   const live = f && !f.missing && f.items;
   const claude = anyAI({ search: true });
@@ -68,7 +74,7 @@ function deals() {
     ${c.items.length ? c.items.map(x => `<a class="deal press" href="${esc(/^https:\/\//.test(x.url || '') ? x.url : '#')}" target="_blank" rel="noopener">${x.discount ? `<span class="pct">${esc(x.discount)}</span>` : ''}<b>${esc(x.brand)}</b> · <span class="sub-t">${esc(x.country || '')}</span><small>${esc(x.title)}${x.ends ? ' · until ' + esc(x.ends) : ''}</small></a>`).join('') : '<p class="help">No current deals found for your brands.</p>'}` : ''}` : ''}
   <div class="h3">${live ? 'More sale news' : 'Sale news'}</div>
   <div class="group">${links.map(([b, k]) => `<a class="row press" href="https://www.google.com/search?tbm=nws&tbs=qdr:m&q=${encodeURIComponent(`${b} sale ${k}`)}" target="_blank" rel="noopener"><span class="ri">${ic('tag', 17, 2)}</span><span class="rt"><b>${esc(b)} sale</b><small>${esc(d.countries.join(', '))} · news from the past month</small></span>${ic('ext', 16, 2, 'chev')}</a>`).join('') || '<p class="help" style="padding:14px">Pick brands and countries first.</p>'}</div>
-  <p class="help">${live ? `Kashkha collects sale news every ${f.every || 6} hours, even when the app is closed. It’s free and uses none of your AI requests.` : 'Each link opens Google’s news results for that brand’s sales in your countries. Free, no limits, and it doesn’t use your AI requests.'}</p>`;
+  <p class="help">${live ? `Kashkha collects sale news every ${f.every || 6} hours, even when the app is closed. Your free Gemini Flash-Lite picks the real deals: about 1 to 3 of its 500 daily requests when there’s news.` : 'Each link opens Google’s news results for that brand’s sales in your countries. Free, no limits, and it doesn’t use your AI requests.'}</p>`;
 }
 function shopList() {
   const l = list();
@@ -127,6 +133,7 @@ ACT.dealsRefresh = async () => {
   app.render({ same: true });
   await p;
   if (app.ui.sub === 'shop') app.render({ same: true });
+  if (await judge(true) && app.ui.sub === 'shop') app.render({ same: true });
   const st = feedState();
   if (!st.err) toast('Up to date');
 };

@@ -7,7 +7,7 @@ import { getWeather, describe, searchCity, hereNow } from '../weather.js';
 import { bento, skeletonBento, spark, by } from '../ui.js';
 import { SAMPLES } from '../samples.js';
 import { app } from '../app.js';
-import { feed, feedState, loadFeed, hasNew } from '../deals.js';
+import { feed, feedState, loadFeed, hasNew, judge } from '../deals.js';
 
 export const T = { day: '', occ: '', wx: null, wxTried: false, ctx: null, seq: [], idx: 0, look: null, styling: false, enter: true, sig: '' };
 export const defaultOcc = () => { const d = new Date().getDay(); return d === 5 || d === 6 ? 'Day out' : 'Work'; };
@@ -85,10 +85,11 @@ function refreshInsight() {
 function header() {
   const w = T.wx, d = w ? describe(w.code) : null;
   const dealDot = hasNew();
-  if (!feedState().busy && (!feed() || Date.now() - feed().at > 60 * 60e3)) loadFeed().then(() => {
+  const showDot = () => {
     const b = $('[data-act="shop"][data-tab="deals"]'), dot = b && b.querySelector('.dot');
     if (b && hasNew() && !dot) b.insertAdjacentHTML('beforeend', '<span class="dot"></span>');
-  });
+  };
+  if (!feedState().busy && (!feed() || Date.now() - feed().at > 60 * 60e3)) loadFeed().then(() => { showDot(); judge().then(showDot); });
   return `<div class="hdr">
     <div class="hdr-l"><button class="logo press" data-act="profile" aria-label="Profile">k</button>
       <div class="hdr-t"><small>${esc(longDate())}</small><b>${S.settings.name ? 'Hi, ' + esc(S.settings.name) : esc(greeting())}</b></div></div>

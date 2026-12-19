@@ -40,15 +40,16 @@ const del = (name, key) => tx(name, 'readwrite', st => { st.delete(key); });
 const clear = name => tx(name, 'readwrite', st => { st.clear(); });
 
 /* ---------- state kept in memory ---------- */
+export const BRANDS = ['Zara', 'H&M', 'Bershka', 'Pull&Bear', 'Massimo Dutti', 'Stradivarius', 'Mango', 'LC Waikiki', 'DeFacto', 'Max', 'Splash', 'Centrepoint', 'Nike', 'Adidas', 'Uniqlo'];
+export const COUNTRIES = ['Egypt', 'Iraq', 'Bahrain', 'UAE', 'Saudi Arabia', 'Kuwait', 'Qatar', 'Jordan'];
 export const S = { items: [], looks: [], history: [], chat: [], settings: null, usage: {}, cache: {} };
 
 export const DEFAULT_SETTINGS = () => ({
   name: '', theme: 'auto', onboarded: false,
   style: { likes: [], avoid: [], vibes: ['Smart casual'], notes: '' },
   ai: {
-    order: ['gemini', 'github', 'claude'], auto: true,
+    order: ['gemini', 'claude'], auto: true,
     gemini: { key: '', model: 'gemini-helium', limit: 20, backup: 'gemini-flash-lite-latest', backupLimit: 500 },
-    github: { key: '', model: 'openai/gpt-4.1-mini', limit: 150 },
     claude: { key: '', model: 'claude-haiku-5-5', limit: 0 },
   },
   weather: { name: 'Cairo', lat: 30.0444, lon: 31.2357, auto: false },
@@ -78,6 +79,10 @@ export async function load() {
   // Google stopped the 2.x models for new keys (Dec 2026)
   if (/^gemini-2\./.test(S.settings.ai.gemini.model)) S.settings.ai.gemini.model = 'gemini-helium';
   if (/^gemini-2\./.test(S.settings.ai.gemini.backup || '')) S.settings.ai.gemini.backup = 'gemini-flash-lite-latest';
+  // GitHub Models closed on 30 July 2026
+  delete S.settings.ai.github;
+  S.settings.ai.order = S.settings.ai.order.filter(p => p === 'gemini' || p === 'claude');
+  for (const p of ['gemini', 'claude']) if (!S.settings.ai.order.includes(p)) S.settings.ai.order.push(p);
   S.usage = usage || {};
   S.cache = cache || {};
   try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) { /* ignore */ }
@@ -218,7 +223,7 @@ export async function exportAll() {
   const blobs = await getAll('blobs');
   const settings = JSON.parse(JSON.stringify(S.settings));
   // AI keys and the PIN never leave this phone, not even in a backup
-  for (const p of ['gemini', 'github', 'claude']) settings.ai[p].key = '';
+  for (const p of ['gemini', 'claude']) settings.ai[p].key = '';
   delete settings.pin;
   return JSON.stringify({
     app: 'kashkha', v: 1, at: new Date().toISOString(),
@@ -230,7 +235,7 @@ export async function importAll(text) {
   const d = JSON.parse(text);
   if (!d || d.app !== 'kashkha' || !Array.isArray(d.items)) throw new Error('This is not a Kashkha backup.');
   const keys = {}, pin = S.settings.pin;
-  for (const p of ['gemini', 'github', 'claude']) keys[p] = S.settings.ai[p].key;
+  for (const p of ['gemini', 'claude']) keys[p] = S.settings.ai[p].key;
   for (const s of ['items', 'blobs', 'looks', 'history', 'chat']) await clear(s);
   for (const u of URLS.values()) URL.revokeObjectURL(u);
   URLS.clear();
@@ -242,7 +247,7 @@ export async function importAll(text) {
     (d.chat || []).forEach(x => ch.put(x));
   });
   const settings = merge(DEFAULT_SETTINGS(), d.settings || {});
-  for (const p of ['gemini', 'github', 'claude']) settings.ai[p].key = keys[p] || '';
+  for (const p of ['gemini', 'claude']) settings.ai[p].key = keys[p] || '';
   if (pin) settings.pin = pin; else delete settings.pin;
   await put('kv', settings, 'settings');
   await load();

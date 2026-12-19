@@ -1,6 +1,6 @@
-/* Kashkha · AI: Gemini, GitHub Models and Claude. Keys stay on this phone.
+/* Kashkha · AI: Gemini (free) and Claude (paid). Keys stay on this phone.
  * When one is full for the day (or can't be reached), the next one in your order is used. */
-import { S, saveUsage, saveSettings } from './store.js';
+import { S, saveUsage, saveSettings, BRANDS, COUNTRIES } from './store.js';
 import { emit } from './util.js';
 import { COLORS } from './palette.js';
 import { TYPES, PATTERNS } from './engine.js';
@@ -17,12 +17,6 @@ export const PROVIDERS = {
     name: 'Gemini Flash-Lite', by: 'Google', twin: 'gemini', color: 'linear-gradient(135deg,#4285F4,#9B72CB 55%,#D96570)', letter: 'G',
     free: true, vision: true, search: false, models: ['gemini-flash-lite-latest', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'],
     limitNote: 'About 500 free a day', resets: 'pacific',
-  },
-  github: {
-    name: 'GitHub Models', by: 'GitHub', color: 'linear-gradient(135deg,#24292F,#57606A)', letter: 'GH',
-    free: true, vision: true, search: false, keyHint: 'github_pat_…', keyUrl: 'https://github.com/settings/personal-access-tokens/new',
-    models: ['openai/gpt-4.1-mini', 'openai/gpt-4.1', 'openai/gpt-4o-mini', 'openai/gpt-4o'],
-    limitNote: '150 a day for mini models, 50 for the big ones (free GitHub account)', resets: 'rolling',
   },
   claude: {
     name: 'Claude', by: 'Anthropic', color: 'linear-gradient(135deg,#D97757,#B4552F)', letter: 'C',
@@ -167,23 +161,6 @@ async function gemini(req, model, noThink) {
   if (!text) throw new AIError('bad', cand.finishReason === 'SAFETY' ? 'Gemini would not answer this.' : 'Empty answer.');
   return { text, sources };
 }
-async function github(req) {
-  const cfg = S.settings.ai.github;
-  const messages = [];
-  if (req.system) messages.push({ role: 'system', content: req.system });
-  for (const m of req.messages) {
-    if (m.images && m.images.length) messages.push({ role: m.role, content: [{ type: 'text', text: m.text || ' ' }, ...m.images.map(i => ({ type: 'image_url', image_url: { url: `data:${i.mime || 'image/jpeg'};base64,${i.b64}`, detail: 'low' } }))] });
-    else messages.push({ role: m.role, content: m.text || ' ' });
-  }
-  const body = { model: cfg.model || 'openai/gpt-4.1-mini', messages, temperature: req.temperature ?? .7, max_tokens: req.maxTokens || 1800 };
-  if (req.json) body.response_format = { type: 'json_object' };
-  const j = await http('https://models.github.ai/inference/chat/completions', {
-    method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + cfg.key.trim() }, body: JSON.stringify(body),
-  }, req.timeout);
-  const text = j && j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content;
-  if (!text) throw new AIError('bad', 'Empty answer.');
-  return { text, sources: [] };
-}
 async function claude(req) {
   const cfg = S.settings.ai.claude;
   const messages = req.messages.map(m => ({
@@ -209,12 +186,13 @@ async function claude(req) {
 const CALL = {
   gemini: req => gemini(req, conf('gemini').model || 'gemini-helium'),
   'gemini-lite': req => gemini(req, conf('gemini-lite').model || 'gemini-flash-lite-latest'),
-  github, claude,
+  claude,
 };
 
 /* ask the first AI that can answer; switch when one is full or unreachable */
 export async function ask(req) {
-  const list = chain({ vision: req.messages.some(m => m.images && m.images.length), search: req.search });
+  let list = chain({ vision: req.messages.some(m => m.images && m.images.length), search: req.search });
+  if (req.only) list = req.only.filter(p => list.includes(p));      // e.g. only the free Gemini models, lighter one first
   if (!list.length) throw new AIError('none', req.search ? 'Searching the web needs a Claude key (paid). Google’s free plan has no web search for new keys.' : 'Connect a free AI first (Profile › AI).');
   const fails = [];
   // AIs with requests left first; one that only reached the limit you set (not the real one) is still tried last
@@ -406,5 +384,35 @@ List at most 10. If you find nothing current for a brand, leave it out.`,
   const d = parseJSON(r.text);
   const deals = ((d && d.deals) || []).filter(x => x && x.brand && x.title).slice(0, 12);
   return { deals, sources: r.sources || [], by: r.by };
+}
+/* deal news: which collected headlines are real, current sales in your countries (free Gemini only, Flash-Lite first) */
+export async function judgeDeals(items) {
+  const lines = items.map((x, i) => JSON.stringify({ i, t: x.orig || x.title, s: x.source, d: x.date, c: x.country || '' })).join('\n');
+  const r = await ask({
+    only: ['gemini-lite', 'gemini'], json: true, temperature: .1, maxTokens: 3000,
+    system: 'You read news headlines about shops and pick only real, current sales or offers at clothing and shoe stores. Never invent anything: use only what a headline says.',
+    messages: [{
+      role: 'user',
+      text: `Today is ${new Date().toDateString()}. Below are news headlines, one JSON object per line: i (number), t (headline), s (news site), d (date), c (country, if known).
+Answer only with JSON: {"deals":[{"i":0,"brands":["Zara"],"country":"Egypt","title":"","discount":"","ends":""}]}
+Rules:
+- Keep a headline only if it announces or describes a sale, discount, offer or sale season at a clothing, shoe or sportswear store or brand, or at a mall or shopping festival. Skip company results, store openings or closings, court cases, new collections without a discount, and anything that isn't about shopping.
+- Skip a sale the headline says has already ended before today.
+- Skip a sale in another country (for example a US or UK store, website or mall). Keep it only if it is in, or clearly for shoppers in, one of: ${COUNTRIES.join(', ')}.
+- brands: only names from this list that the headline mentions: ${BRANDS.join(', ')}. Otherwise [].
+- country: where the sale is, one of the countries above. Use c when the headline doesn't name one; if both are missing, judge from the news site.
+- title: a short English description of the offer, at most 70 characters, without the brand name at the start. Example: "Winter sale, up to 50% off in all stores".
+- discount: like "up to 50%", "30%" or "buy 1 get 1"; "" if the headline gives none.
+- ends: the end date if the headline gives one, like "31 Dec"; else "".
+Headlines:
+${lines}`,
+    }],
+  });
+  const d = r.data || {};
+  return (Array.isArray(d.deals) ? d.deals : []).filter(p => p && Number.isInteger(p.i) && p.i >= 0 && p.i < items.length).map(p => ({
+    i: p.i, brands: (Array.isArray(p.brands) ? p.brands : []).filter(b => BRANDS.includes(b)),
+    country: COUNTRIES.includes(p.country) ? p.country : (items[p.i].country || ''),
+    title: String(p.title || '').slice(0, 90), discount: String(p.discount || '').slice(0, 24), ends: String(p.ends || '').slice(0, 24), by: r.by,
+  }));
 }
 export function saveAI() { saveSettings(); emit('usage'); }

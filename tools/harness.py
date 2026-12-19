@@ -17,6 +17,27 @@ def wx(route, req):
                 'daily': {'temperature_2m_max': [23.1, 22.0], 'temperature_2m_min': [13.2, 12.5], 'weather_code': [1, 2], 'precipitation_probability_max': [0, 10]}}
     route.fulfill(status=200, headers={'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json'}, body=json.dumps(body))
 
+def judge_answer(text):
+    """Fake Gemini for the deal-news check: keeps headlines about a sale, names the brands it sees."""
+    def prompt(o):
+        if isinstance(o, str): return o if 'Headlines:\n' in o else ''
+        if isinstance(o, dict): o = list(o.values())
+        if isinstance(o, list):
+            for v in o:
+                r = prompt(v)
+                if r: return r
+        return ''
+    try: p = prompt(json.loads(text))
+    except ValueError: p = ''
+    lines = [json.loads(l) for l in p.split('Headlines:\n', 1)[-1].split('\n') if l.strip().startswith('{')]
+    deals = []
+    for l in lines:
+        t = l['t']
+        if any(w in t.lower() for w in ('sale', 'offers', 'discount', 'تخفيضات')) and 'not a deal' not in t:
+            deals.append({'i': l['i'], 'brands': [b for b in ['Zara', 'LC Waikiki', 'H&M', 'Nike', 'Bershka', 'Pull&Bear'] if b in t],
+                          'country': l.get('c') or 'Egypt', 'title': t[:60], 'discount': '', 'ends': ''})
+    return {'deals': deals}
+
 def answer_for(text, has_image, search):
     if 'catalogue clothes' in text or 'every separate clothing item' in text or 'the main clothing item' in text:
         if 'the main clothing item' in text:
@@ -33,6 +54,8 @@ def answer_for(text, has_image, search):
         return {'reply': 'For dinner, go smart casual: the navy blazer over the white shirt, beige chinos and brown loafers. Clean, warm enough for 13° later.',
                 'look': {'items': [2, 7, 11, 15, 17], 'name': 'Dinner navy', 'why': 'Navy and beige is a classic evening pair.'},
                 'chips': ['Something more relaxed', 'Without the blazer']}
+    if 'pick only real, current sales' in text:
+        return judge_answer(text)
     if search or 'Search for sales' in text:
         return {'deals': [{'brand': 'Zara', 'country': 'Egypt', 'title': 'Winter sale on selected items', 'discount': 'up to 50%', 'ends': '31 Dec', 'url': 'https://www.zara.com/eg/'},
                           {'brand': 'H&M', 'country': 'UAE', 'title': 'Members get extra 20% off', 'discount': '20%', 'ends': '', 'url': 'https://ae.hm.com/'}]}
@@ -56,7 +79,7 @@ def google_429(model, kind):
 def sample_feed():
     t = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() - 2 * 3600))
     d = lambda n: time.strftime('%Y-%m-%d', time.gmtime(time.time() - n * 86400))
-    it = lambda i, b, c, title, disc, src, n, ends='': {'id': 'S%02d' % i, 'brands': b, 'country': c, 'title': title, 'orig': title, 'discount': disc, 'ends': ends,
+    it = lambda i, b, c, title, disc, src, n, ends='': {'id': 'S%02d' % i, 'brands': b, 'country': c, 'title': title, 'orig': ' & '.join(b) + (' ' if b else '') + title, 'discount': disc, 'ends': ends,
                                                        'url': 'https://news.google.com/rss/articles/SAMPLE%02d' % i, 'source': src, 'date': d(n), 'ai': True}
     return {'v': 1, 'updated': t, 'every': 6, 'items': [
         it(1, ['Zara'], 'Egypt', 'Winter sale on most of the store', 'up to 50%', 'Sample News', 1, '31 Dec'),
@@ -65,6 +88,7 @@ def sample_feed():
         it(4, [], 'Egypt', 'Mall winter sale weekend in Cairo', '', 'Sample Cairo', 3),
         it(5, ['Nike'], 'Iraq', 'Sportswear discount in Baghdad', '20%', 'Sample Iraq', 4),
         it(6, ['Bershka', 'Pull&Bear'], 'Egypt', 'End of season sale starts', 'up to 40%', 'Sample News', 5),
+        it(7, ['Zara'], 'Egypt', 'reports record profit, not a deal', '', 'Sample Business', 2),
         {'id': 'BAD', 'title': 'no link', 'url': 'javascript:alert(1)'}], 'skip': []}
 
 FEED_CALLS = []
