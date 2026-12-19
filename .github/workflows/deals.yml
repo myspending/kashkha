@@ -1,10 +1,10 @@
-# Kashkha deals helper: reads sale news every 6 hours and saves deals.json on the "deals" branch.
+# Kashkha deals helper: reads sale news once a day (and when the app's Check now asks) and saves deals.json on the "deals" branch.
 # Free in a public repo. Uses no keys. The app asks your own free Gemini which headlines are real deals.
 name: Deals
 
 on:
   schedule:
-    - cron: '17 */6 * * *'
+    - cron: '17 4 * * *'      # 04:17 UTC = 06:17 in Cairo
   workflow_dispatch:
   push:
     branches: [main]

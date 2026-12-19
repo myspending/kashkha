@@ -8,7 +8,7 @@ import { PROVIDERS, usage, conf, test, timeOf, geminiModels, bestGemini, bestLit
 import { pickFiles } from './add.js';
 import { download } from './look.js';
 import { resetToday } from './today.js';
-import { app, applyTheme, VERSION } from '../app.js';
+import { app, applyTheme, VERSION, LOOKS } from '../app.js';
 import { hasPin, askPin, createPin } from './pin.js';
 
 export const VIBES = ['Minimal', 'Smart casual', 'Classic', 'Streetwear', 'Sporty', 'Bold colour'];
@@ -87,7 +87,8 @@ export function render(args = {}) {
     <label class="field"><span>Anything else for your stylist</span><textarea class="inp" data-notes rows="2" maxlength="300" placeholder="e.g. No shorts outside the gym. I like slim fits.">${esc(s.notes)}</textarea></label>
   </div>`)}
 
-  ${section('Appearance', `<div class="seg" style="margin-top:0">${[['auto', 'Automatic'], ['light', 'Light'], ['dark', 'Dark']].map(([k, n]) => `<button class="${st.theme === k ? 'on' : ''}" data-act="themeSet" data-v="${k}">${n}</button>`).join('')}</div><p class="help">Automatic follows your iPhone.</p>`)}
+  ${section('Appearance', `<div class="looks">${Object.entries(LOOKS).map(([k, l]) => `<button class="lp press ${(st.look || 'bento') === k ? 'on' : ''}" data-act="lookSet" data-v="${k}" aria-label="${esc(l.name)}"><span class="mini ${k}"><i class="t"></i><span class="g"><i></i><i></i><i></i><i></i></span><i class="b"></i></span><b>${esc(l.name)}</b><small>${esc(l.sub)}</small></button>`).join('')}</div>
+    <div class="seg" style="margin-top:12px">${[['auto', 'Automatic'], ['light', 'Light'], ['dark', 'Dark']].map(([k, n]) => `<button class="${st.theme === k ? 'on' : ''}" data-act="themeSet" data-v="${k}">${n}</button>`).join('')}</div><p class="help">Automatic follows your iPhone.</p>`)}
 
   ${section('AI', `<p class="help" style="margin-top:0">Kashkha uses AI to name your clothes, pick the day’s look and chat. Your keys stay on this iPhone. They’re never in backups.</p>
     <div class="group"><div class="row"><span class="ri">${ic('refresh', 18, 2)}</span><span class="rt"><b>Switch automatically</b><small>When one is out of free requests or can’t answer, use the next</small></span><button class="sw ${a.auto ? 'on' : ''}" data-act="aiAuto" role="switch" aria-checked="${a.auto}" aria-label="Switch automatically"></button></div></div>
@@ -99,7 +100,9 @@ export function render(args = {}) {
   ${section('Deals', `<div class="card">
     <div class="field" style="margin-top:0"><span>Brands</span><div class="chips" style="margin:0;padding:0;flex-wrap:wrap">${BRANDS.map(b => `<button class="chip sm ${st.deals.brands.includes(b) ? 'on' : ''}" data-act="brand" data-v="${esc(b)}">${esc(b)}</button>`).join('')}</div></div>
     <div class="field"><span>Countries</span><div class="chips" style="margin:0;padding:0;flex-wrap:wrap">${COUNTRIES.map(c => `<button class="chip sm ${st.deals.countries.includes(c) ? 'on' : ''}" data-act="country" data-v="${esc(c)}">${esc(c)}</button>`).join('')}</div></div>
-  </div>`, 'deals')}
+    <p class="help">Deals show in this order: ${esc([...st.deals.countries, 'then other countries'].join(', '))}. To move a country to the end, tap it off and on again.</p>
+  </div>
+  <div class="group" style="margin-top:10px"><button class="row press" data-act="ghKey"><span class="ri">${ic('key', 17, 2)}</span><span class="rt"><b>GitHub key for Check now</b><small>${st.ghKey ? 'Saved on this iPhone' : 'Not set: needed only to check deals before the daily check'}</small></span>${st.ghKey ? '<span class="pill ok">Saved</span>' : ''}${ic('chev', 18, 2, 'chev')}</button></div>`, 'deals')}
 
   ${section('Try-on photo', `<div class="group"><div class="row"><span class="ri" id="tryThumb" style="overflow:hidden;padding:0">${ic('person', 18, 2)}</span><span class="rt"><b>${st.tryon.photo ? 'Your photo is set' : 'No photo yet'}</b><small>A full-length photo for “On me”</small></span>
     <button class="btn xs sec" data-act="profTryPhoto">${st.tryon.photo ? 'Change' : 'Add'}</button>${st.tryon.photo ? `<button class="btn xs sec" data-act="profTryRemove" style="margin-left:6px">Remove</button>` : ''}</div></div>`)}
@@ -142,6 +145,7 @@ ACT.vibe = el => { S.settings.style.vibes = toggle(S.settings.style.vibes, el.da
 ACT.likeC = el => { const s = S.settings.style; s.likes = toggle(s.likes, el.dataset.v); s.avoid = s.avoid.filter(x => x !== el.dataset.v); saveSettings(); resetToday(); app.render({ same: true }); };
 ACT.avoidC = el => { const s = S.settings.style; s.avoid = toggle(s.avoid, el.dataset.v); s.likes = s.likes.filter(x => x !== el.dataset.v); saveSettings(); resetToday(); app.render({ same: true }); };
 ACT.themeSet = el => { S.settings.theme = el.dataset.v; saveSettings(); applyTheme(); app.render({ same: true }); };
+ACT.lookSet = el => { S.settings.look = el.dataset.v; saveSettings(); applyTheme(); app.render({ same: true }); toast(LOOKS[el.dataset.v].name); };
 ACT.aiAuto = () => { S.settings.ai.auto = !S.settings.ai.auto; saveAI(); app.render({ same: true }); };
 ACT.aiOpen = el => { P.open[el.dataset.p] = true; app.render({ same: true }); };
 const move = (p, d) => { const o = S.settings.ai.order, i = o.indexOf(p), j = i + d; if (j < 0 || j >= o.length) return; [o[i], o[j]] = [o[j], o[i]]; saveAI(); app.render({ same: true }); };
@@ -177,6 +181,11 @@ ACT.aiRemove = async el => {
   saveAI(); app.render({ same: true });
 };
 ACT.brand = el => { const d = S.settings.deals; d.brands = toggle(d.brands, el.dataset.v); saveSettings(); app.render({ same: true }); };
+ACT.ghKey = async () => {
+  const { keySheet } = await import('./shop.js');
+  if (!S.settings.ghKey) { keySheet('save'); return; }
+  if (await confirmSheet('Remove the GitHub key?', 'Check now will ask for a key again. The daily check keeps working.', 'Remove', true)) { S.settings.ghKey = ''; saveSettings(true); app.render({ same: true }); }
+};
 ACT.country = el => { const d = S.settings.deals; d.countries = toggle(d.countries, el.dataset.v); saveSettings(); app.render({ same: true }); };
 ACT.profTryPhoto = async () => {
   const { loadImage, toCanvas, fit, toBlob } = await import('../images.js');

@@ -1,7 +1,7 @@
 /* Kashkha · works offline. Made by tools/release.py: don't edit the list by hand. */
-const VERSION = '1.0.6';
+const VERSION = '1.0.7';
 const RELEASED = '2026-12-19';
-const NOTES = 'Deals: sale news from the Arab world, collected every 6 hours and checked by your free Gemini|Removed GitHub Models: GitHub closed it in July';
+const NOTES = 'Pick a look in Profile: Bento, Liquid Glass, Noir or Editorial|Deals ranked by your countries, with brand and country filters|Check now button. The news is checked once a day';
 const CACHE = 'kashkha-' + VERSION;
 const FILES = [
   "./",
@@ -24,6 +24,7 @@ const FILES = [
   "assets/samples/trousers-charcoal.webp",
   "assets/samples/watch-brown.webp",
   "css/app.css",
+  "css/looks.css",
   "fonts/brico-700.woff2",
   "fonts/brico-800.woff2",
   "fonts/inter-400.woff2",
