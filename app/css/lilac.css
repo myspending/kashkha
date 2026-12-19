@@ -67,8 +67,8 @@ html[data-look="lilac"] .btn, html[data-look="lilac"][data-theme="dark"] .btn { 
 html[data-look="lilac"] .btn.sec, html[data-look="lilac"][data-theme="dark"] .btn.sec { background: var(--soft); color: var(--accent); box-shadow: none; }
 html[data-look="lilac"][data-theme="dark"] .btn.sec { color: var(--text); }
 html[data-look="lilac"] .btn.line, html[data-look="lilac"][data-theme="dark"] .btn.line { background: transparent; color: var(--accent); box-shadow: inset 0 0 0 1.5px var(--accent); }
-html[data-look="lilac"] .btn.danger, html[data-look="lilac"][data-theme="dark"] .btn.danger { background: transparent; }
-html[data-look="lilac"] .btn.danger { box-shadow: inset 0 0 0 1px rgba(217,58,63,.3); }
+html[data-look="lilac"] .btn.danger, html[data-look="lilac"][data-theme="dark"] .btn.danger { background: transparent; color: #D93A3F; box-shadow: inset 0 0 0 1px rgba(217,58,63,.3); }
+html[data-look="lilac"][data-theme="dark"] .btn.danger { color: #FF6B6F; box-shadow: inset 0 0 0 1px rgba(255,107,111,.35); }
 html[data-look="lilac"] .btn.on-heart svg { fill: #F0457A; stroke: #F0457A; }
 html[data-look="lilac"] :is(.ibtn, .back, .sh-x, .order-btns button) { background: var(--card); color: var(--text); box-shadow: var(--tile-edge); }
 html[data-look="lilac"][data-theme="dark"] :is(.ibtn, .back, .sh-x, .order-btns button) { background: var(--soft); box-shadow: none; }

@@ -312,7 +312,7 @@ function tuckUnder(inner, outer) {
   const o = cv(inner.c.width, inner.c.height), x = o.getContext('2d'), k = inner.c.width / inner.box.w, ob = outer.box, ib = inner.box;
   const ox = (ob.x - ib.x) * k, oy = (ob.y - ib.y) * k, ow = ob.w * k, oh = ob.h * k;
   x.drawImage(outer.c, ox, oy, ow, oh);
-  x.fillRect(0, 0, o.width, Math.max(0, oy + oh * .14));
+  x.fillRect(ox + ow * .3, 0, ow * .4, Math.max(0, oy + oh * .14));        // only its collar, in the middle
   x.fillRect(0, oy + oh, o.width, o.height);
   x.globalCompositeOperation = 'source-in'; x.drawImage(inner.c, 0, 0);
   return o;
