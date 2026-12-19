@@ -1,14 +1,14 @@
 /* Kashkha · Shopping: what's missing, deals at your brands, your shopping list */
-import { $, esc, ic, ACT, toast, uid, plural } from '../util.js';
+import { $, esc, ic, ACT, toast, uid, plural, openSheet, sheetHead, topSheet } from '../util.js';
 import { S, saveSettings, saveCache } from '../store.js';
 import { shoppingGaps, dontBuy } from '../engine.js';
 import { colorOf, tint } from '../palette.js';
 import { anyAI, findDeals } from '../ai.js';
-import { feed, feedState, loadFeed, mine, markSeen, judge, canJudge } from '../deals.js';
+import { feed, feedState, loadFeed, mine, markSeen, judge, canJudge, countryRank, checkState, checkNow, hasKey, saveKey, KEY_URL } from '../deals.js';
 import { theme, by, glyph } from '../ui.js';
 import { app } from '../app.js';
 
-const SH = { busy: false, err: '', gaps: null, sig: '' };
+const SH = { busy: false, err: '', gaps: null, sig: '', dealC: '', dealB: '' };
 const list = () => S.settings.shopList || (S.settings.shopList = []);
 
 function missing() {
@@ -38,43 +38,60 @@ const ago = t => {
   return !t || isNaN(m) ? '' : m < 2 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`;
 };
 const dayOf = k => { const d = /^\d{4}-\d\d-\d\d$/.test(k || '') ? new Date(k + 'T12:00:00') : null; return d ? d.toLocaleDateString([], { day: 'numeric', month: 'short' }) : ''; };
-const dealCard = x => `<a class="deal press" href="${esc(x.url)}" target="_blank" rel="noopener">${x.discount ? `<span class="pct">${esc(x.discount)}</span>` : ''}<b>${esc(x.brands.join(' · ') || 'Sale event')}</b> · <span class="sub-t">${esc(x.country)}</span><small>${esc(x.title)}${x.ends ? ' · until ' + esc(x.ends) : ''}</small><small class="src">${esc(x.source)}${x.date ? ' · ' + esc(dayOf(x.date)) : ''}</small></a>`;
-function feedBlock(f, st) {
+const dealCard = (x, place = true) => `<a class="deal press" href="${esc(x.url)}" target="_blank" rel="noopener">${x.discount ? `<span class="pct">${esc(x.discount)}</span>` : ''}<b>${esc(x.brands.join(' · ') || 'Sale event')}</b>${place ? ` · <span class="sub-t">${esc(x.country)}</span>` : ''}<small>${esc(x.title)}${x.ends ? ' · until ' + esc(x.ends) : ''}</small><small class="src">${esc(x.source)}${x.date ? ' · ' + esc(dayOf(x.date)) : ''}</small></a>`;
+const spin = '<span class="spin" style="width:13px;height:13px;border-width:2px"></span>';
+/* filters: country (yours in your order, then "Other") and brand (yours, then "Sale events") */
+function dealFilters(list) {
+  const d = S.settings.deals, rank = countryRank();
+  const nC = c => list.filter(x => c === 'other' ? !x.mine : x.country === c).length;
+  const nB = b => list.filter(x => b === 'events' ? !x.brands.length : x.brands.includes(b)).length;
+  const chip = (act, v, label, n, on) => `<button class="chip sm ${on ? 'on' : ''} ${n ? '' : 'zero'}" data-act="${act}" data-v="${esc(v)}">${esc(label)}${n ? ` <span class="n">${n}</span>` : ''}</button>`;
+  const others = rank.filter(c => !d.countries.includes(c));
+  return `<div class="chips fchips">${chip('dealC', '', 'All countries', list.length, !SH.dealC)}${d.countries.map(c => chip('dealC', c, c, nC(c), SH.dealC === c)).join('')}${others.length ? chip('dealC', 'other', 'Other countries', nC('other'), SH.dealC === 'other') : ''}</div>
+  <div class="chips fchips">${chip('dealB', '', 'All brands', list.length, !SH.dealB)}${d.brands.map(b => chip('dealB', b, b, nB(b), SH.dealB === b)).join('')}${chip('dealB', 'events', 'Sale events', nB('events'), SH.dealB === 'events')}</div>`;
+}
+function feedBlock(f, st, ck) {
   if (!f) return st.busy ? '<div class="working" style="padding:28px 0"><span class="spin lg"></span><p>Getting the latest deals…</p></div>' : '';
-  if (f.missing || !f.items) return '';
   const m = mine(f);
-  const note = st.judging ? `<p class="help" style="display:flex;gap:8px;align-items:center"><span class="spin" style="width:13px;height:13px;border-width:2px"></span>Gemini is checking new headlines…</p>`
-    : !canJudge() ? '<p class="help">Showing only clear matches. Connect Gemini (free) in Profile › AI and it will pick the real deals from all the news.</p>'
-      : st.judgeErr ? `<p class="help">Gemini couldn’t check new headlines right now (${esc(st.judgeErr.slice(0, 120))}), so these are only clear matches.</p>` : '';
-  return `<div class="feedhead"><span>${ic('bell', 15, 2.2)}Sale news · updated ${esc(ago(f.updated))}</span><button class="btn xs sec" data-act="dealsRefresh" ${st.busy ? 'disabled' : ''}>${st.busy ? '<span class="spin" style="width:13px;height:13px;border-width:2px"></span>' : 'Refresh'}</button></div>
-  ${st.err ? `<div class="warnbox">${ic('info', 18, 2.2)}<div><b>Showing the last list</b><p>${esc(st.err)}</p></div></div>` : ''}
-  ${note}
-  ${m.brand.length ? m.brand.slice(0, 30).map(dealCard).join('') : st.judging && m.waiting ? '' : '<p class="help">No sale news for your brands in the last 3 weeks.</p>'}
-  ${m.events.length ? `<div class="h3">Sale events</div>${m.events.slice(0, 10).map(dealCard).join('')}` : ''}`;
+  const busy = ck.running || st.busy;
+  const head = `<div class="feedhead"><span>${ic('bell', 15, 2.2)}${f.missing || !f.items ? 'No deals collected yet' : `Sale news · updated ${esc(ago(f.updated))}`}</span><button class="btn xs sec" data-act="dealsCheck" ${busy ? 'disabled' : ''}>${busy ? spin : 'Check now'}</button></div>`;
+  const status = ck.running ? `<p class="help" style="display:flex;gap:8px;align-items:center">${spin}${esc(ck.msg)}</p>`
+    : ck.err ? `<div class="warnbox">${ic('info', 18, 2.2)}<div><b>Couldn’t check now</b><p>${esc(ck.err)}</p></div></div>`
+      : st.judging ? `<p class="help" style="display:flex;gap:8px;align-items:center">${spin}Gemini is checking new headlines…</p>`
+        : !canJudge() ? '<p class="help">Showing only clear matches. Connect Gemini (free) in Profile › AI and it will pick the real deals from all the news.</p>'
+          : st.judgeErr ? `<p class="help">Gemini couldn’t check new headlines right now (${esc(st.judgeErr.slice(0, 120))}), so these are only clear matches.</p>` : '';
+  if (f.missing || !f.items) return head + status;
+  // the list, filtered, grouped by country in your order
+  const pick = m.list.filter(x => (!SH.dealC || (SH.dealC === 'other' ? !x.mine : x.country === SH.dealC))
+    && (!SH.dealB || (SH.dealB === 'events' ? !x.brands.length : x.brands.includes(SH.dealB))));
+  const groups = [];
+  for (const x of pick) {
+    const g = x.mine ? x.country : 'Other countries';
+    if (!groups.length || groups[groups.length - 1].g !== g) groups.push({ g, items: [] });
+    groups[groups.length - 1].items.push(x);
+  }
+  const what = [SH.dealB === 'events' ? 'sale events' : SH.dealB ? SH.dealB + ' deals' : 'deals', SH.dealC === 'other' ? 'in other countries' : SH.dealC ? 'in ' + SH.dealC : ''].filter(Boolean).join(' ');
+  const body = groups.length ? groups.map(g => `<div class="h3">${esc(g.g)}</div>${g.items.slice(0, 30).map(x => dealCard(x, g.g === 'Other countries')).join('')}`).join('')
+    : st.judging && m.waiting ? '' : `<p class="help" style="margin-top:14px">No ${esc(what)} in the news from the last 3 weeks.</p>`;
+  return head + status + (m.list.length ? dealFilters(m.list) : '') + body;
 }
 function deals() {
-  const d = S.settings.deals, f = feed(), st = feedState(), c = S.cache.deals;
+  const d = S.settings.deals, f = feed(), st = feedState(), ck = checkState(), c = S.cache.deals;
   const again = () => { if (app.ui.sub === 'shop' && app.ui.args.tab === 'deals') app.render({ same: true }); };
-  if (!st.busy && (!f || Date.now() - f.at > 20 * 60e3)) loadFeed().then(() => { again(); judge().then(j => j && again()); });
-  else if (!st.judging && f && f.items) judge().then(j => j && again());
+  if (!st.busy && !ck.running && (!f || Date.now() - f.at > 20 * 60e3)) loadFeed().then(() => { again(); judge().then(j => j && again()); });
+  else if (!st.judging && !ck.running && f && f.items) judge().then(j => j && again());
   markSeen();
-  const live = f && !f.missing && f.items;
   const claude = anyAI({ search: true });
-  // one link per brand, for all your countries at once
-  const where = d.countries.map(k => k.includes(' ') ? `"${k}"` : k).join(' OR ');
-  const links = d.countries.length ? d.brands.map(b => [b, where]) : [];
   return `<div class="card" style="margin-top:14px"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
       <div style="min-width:0"><b style="font-size:14px">${esc(d.brands.join(', ') || 'No brands')}</b><div class="sub-t">${esc(d.countries.join(', ') || 'No countries')}</div></div>
       <button class="btn xs sec" data-act="profile" data-to="deals">Edit</button></div></div>
-  ${feedBlock(f, st)}
-  ${claude ? `<button class="btn sec press" style="width:100%;margin-top:14px" data-act="findDeals" ${SH.busy || !d.brands.length || !d.countries.length ? 'disabled' : ''}>${SH.busy ? '<span class="spin"></span>Searching the web…' : `${ic('search', 18, 2.2)}Search the web with Claude`}</button>
+  ${feedBlock(f, st, ck)}
+  ${claude ? `<button class="btn sec press" style="width:100%;margin-top:18px" data-act="findDeals" ${SH.busy || !d.brands.length || !d.countries.length ? 'disabled' : ''}>${SH.busy ? '<span class="spin"></span>Searching the web…' : `${ic('search', 18, 2.2)}Search the web with Claude`}</button>
   <p class="help">Uses your Claude credit (paid). Google’s free plan has no web search for new keys.</p>
   ${SH.err ? `<div class="warnbox">${ic('info', 18, 2.2)}<div><b>Couldn’t search</b><p style="white-space:pre-line">${esc(SH.err)}</p></div></div>` : ''}
   ${c && c.items && c.by === 'claude' ? `<div class="h3">Found by Claude · ${new Date(c.at).toLocaleDateString([], { day: 'numeric', month: 'short' })}</div>
     ${c.items.length ? c.items.map(x => `<a class="deal press" href="${esc(/^https:\/\//.test(x.url || '') ? x.url : '#')}" target="_blank" rel="noopener">${x.discount ? `<span class="pct">${esc(x.discount)}</span>` : ''}<b>${esc(x.brand)}</b> · <span class="sub-t">${esc(x.country || '')}</span><small>${esc(x.title)}${x.ends ? ' · until ' + esc(x.ends) : ''}</small></a>`).join('') : '<p class="help">No current deals found for your brands.</p>'}` : ''}` : ''}
-  <div class="h3">${live ? 'More sale news' : 'Sale news'}</div>
-  <div class="group">${links.map(([b, k]) => `<a class="row press" href="https://www.google.com/search?tbm=nws&tbs=qdr:m&q=${encodeURIComponent(`${b} sale ${k}`)}" target="_blank" rel="noopener"><span class="ri">${ic('tag', 17, 2)}</span><span class="rt"><b>${esc(b)} sale</b><small>${esc(d.countries.join(', '))} · news from the past month</small></span>${ic('ext', 16, 2, 'chev')}</a>`).join('') || '<p class="help" style="padding:14px">Pick brands and countries first.</p>'}</div>
-  <p class="help">${live ? `Kashkha collects sale news every ${f.every || 6} hours, even when the app is closed. Your free Gemini Flash-Lite picks the real deals: about 1 to 3 of its 500 daily requests when there’s news.` : 'Each link opens Google’s news results for that brand’s sales in your countries. Free, no limits, and it doesn’t use your AI requests.'}</p>`;
+  <p class="help" style="margin-top:18px">Kashkha checks sale news once a day on GitHub, even when the app is closed. Tap <b>Check now</b> to check sooner. Your free Gemini Flash-Lite picks the real deals: about 1 to 3 of its 500 daily requests when there’s news.</p>`;
 }
 function shopList() {
   const l = list();
@@ -128,12 +145,33 @@ ACT.findDeals = async () => {
   SH.busy = false;
   if (app.ui.sub === 'shop') app.render({ same: true });
 };
-ACT.dealsRefresh = async () => {
-  const p = loadFeed(true);
-  app.render({ same: true });
-  await p;
-  if (app.ui.sub === 'shop') app.render({ same: true });
-  if (await judge(true) && app.ui.sub === 'shop') app.render({ same: true });
-  const st = feedState();
-  if (!st.err) toast('Up to date');
+ACT.dealC = el => { SH.dealC = el.dataset.v; app.render({ same: true }); };
+ACT.dealB = el => { SH.dealB = el.dataset.v; app.render({ same: true }); };
+const redraw = () => { if (app.ui.sub === 'shop' && app.ui.args.tab === 'deals') app.render({ same: true }); };
+ACT.dealsCheck = async () => {
+  if (!hasKey()) { keySheet(); return; }
+  const ok = await checkNow(redraw);
+  if (ok) toast('Deals checked');
+};
+/* one-time setup for Check now: a GitHub key that can only start the deals check */
+export function keySheet(after = '') {
+  openSheet(`${sheetHead('Check now: one-time setup', 'A GitHub key that can only start the deals check')}
+    <p class="help" style="margin-top:4px">Kashkha checks the news once a day on your GitHub. To start a check yourself, it needs a key from GitHub. The key stays on this iPhone and is never in backups.</p>
+    <ol class="steps">
+      <li><a class="link" href="${esc(KEY_URL)}" target="_blank" rel="noopener">Open GitHub’s key page</a>. Name and permission are already filled in.</li>
+      <li>Under <b>Repository access</b>, tap <b>Only select repositories</b>, then pick <b>kashkha</b>.</li>
+      <li>Scroll down, tap <b>Generate token</b>, then copy the key.</li>
+      <li>Come back here and paste it below.</li>
+    </ol>
+    <label class="field"><span>GitHub key</span><input class="inp" id="ghKeyIn" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="github_pat_…"></label>
+    <button class="btn press" style="width:100%;margin-top:14px" data-act="ghKeySave">${after === 'save' ? 'Save' : 'Save and check now'}</button>`);
+}
+ACT.ghKeySave = async () => {
+  const v = ($('#ghKeyIn') || {}).value || '';
+  if (!/^(github_pat_|ghp_)[A-Za-z0-9_]{20,}$/.test(v.trim())) { toast('That doesn’t look like a GitHub key. It starts with github_pat_'); return; }
+  saveKey(v);
+  const t = topSheet(); if (t) t.close();
+  toast('Key saved on this iPhone');
+  if (app.ui.sub === 'shop') { app.render({ same: true }); if (await checkNow(redraw)) toast('Deals checked'); }
+  else app.render({ same: true });
 };

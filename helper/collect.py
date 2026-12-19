@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Kashkha deals helper.
 
-Runs on GitHub every 6 hours (free in a public repo). It reads sale news from
+Runs on GitHub once a day, or when the app's Check now asks (free in a public repo). It reads sale news from
 Google News for the brands and countries Kashkha offers, keeps the headlines
 about real sales, and writes deals.json, which the app reads.
 It needs no keys. A word filter keeps headlines about sales in the Arab world;
@@ -95,7 +95,7 @@ STRONG_AR = ['تخفيضات', 'خصومات', 'اوكازيون', 'الجمعه
 
 NOT_DEAL = re.compile(r"\b(earnings|revenue|profit|profits|shares|stock|quarter|quarterly|fiscal|hiring|layoffs?|results|ceo|lawsuit|investors?)\b", re.I)
 NOT_DEAL_AR = ['ارباح', 'ايرادات', 'سهم', 'اسهم', 'البورصه', 'الربع']
-DIAG = os.environ.get('GITHUB_EVENT_NAME', 'push') != 'schedule'
+DIAG = os.environ.get('GITHUB_EVENT_NAME', 'push') == 'push'
 
 AR_DIGITS = str.maketrans('٠١٢٣٤٥٦٧٨٩٪', '0123456789%')
 
@@ -294,7 +294,7 @@ def main(out_path):
     ids = {x['id'] for x in new}
     items = new + [x for x in old if x['id'] not in ids and x.get('date', '') >= cutoff]
     items.sort(key=lambda x: x.get('date', ''), reverse=True)
-    write(out_path, {'v': 2, 'updated': now.strftime('%Y-%m-%dT%H:%M:%SZ'), 'every': 6, 'stats': stats, 'items': items[:MAX_ITEMS]})
+    write(out_path, {'v': 2, 'updated': now.strftime('%Y-%m-%dT%H:%M:%SZ'), 'every': 24, 'stats': stats, 'items': items[:MAX_ITEMS]})
 
 
 def write(path, data):

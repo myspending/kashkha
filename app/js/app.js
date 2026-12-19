@@ -11,7 +11,7 @@ import './views/item.js';
 import './views/look.js';
 import './views/add.js';
 
-export const VERSION = '1.0.6';
+export const VERSION = '1.0.7';
 const VIEWS = { today, closet, looks, stylist, profile, shop };
 const TABS = [['today', 'Today', 'today'], ['closet', 'Closet', 'closet'], ['add', '', 'plus'], ['looks', 'Looks', 'looks'], ['stylist', 'Stylist', 'stylist']];
 const ui = { tab: 'today', sub: null, args: {}, scroll: {} };
@@ -63,12 +63,21 @@ ACT.shop = el => push('shop', { tab: (el && el.dataset.tab) || 'missing' });
 
 /* ---------- theme ---------- */
 const mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+/* the look (Bento, Liquid Glass, Noir, Editorial) and light or dark; colours for the status bar */
+export const LOOKS = {
+  bento: { name: 'Bento', sub: 'Clean tiles', bar: ['#FFFFFF', '#0D0D0F'] },
+  glass: { name: 'Liquid Glass', sub: 'See-through glass', bar: ['#EDF0F7', '#090B16'] },
+  noir: { name: 'Noir', sub: 'Black and gold', bar: ['#F6F1E7', '#070707'] },
+  editorial: { name: 'Editorial', sub: 'A fashion magazine', bar: ['#FBF9F4', '#111111'] },
+};
 export function applyTheme() {
   const t = S.settings.theme === 'auto' ? (mq && mq.matches ? 'dark' : 'light') : S.settings.theme;
+  const look = LOOKS[S.settings.look] ? S.settings.look : 'bento';
   document.documentElement.setAttribute('data-theme', t);
+  document.documentElement.setAttribute('data-look', look);
   const m = document.querySelector('meta[name="theme-color"]');
-  if (m) m.setAttribute('content', t === 'dark' ? '#0D0D0F' : '#FFFFFF');
-  try { localStorage.setItem('kashkha.theme', S.settings.theme); } catch (e) { /* ignore */ }
+  if (m) m.setAttribute('content', LOOKS[look].bar[t === 'dark' ? 1 : 0]);
+  try { localStorage.setItem('kashkha.theme', S.settings.theme); localStorage.setItem('kashkha.look', look); } catch (e) { /* ignore */ }
 }
 if (mq) mq.addEventListener ? mq.addEventListener('change', () => { if (S.settings && S.settings.theme === 'auto') { applyTheme(); render({ same: true }); } }) : null;
 

@@ -91,6 +91,23 @@ def sample_feed():
         it(7, ['Zara'], 'Egypt', 'reports record profit, not a deal', '', 'Sample Business', 2),
         {'id': 'BAD', 'title': 'no link', 'url': 'javascript:alert(1)'}], 'skip': []}
 
+GH_CALLS = []
+def github_api(route, req):
+    """Fake GitHub API: start the deals check, its run (done at once), and the new deals.json."""
+    h = {'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Authorization, Content-Type, Accept, X-GitHub-Api-Version',
+         'Access-Control-Allow-Methods': 'GET, POST', 'Content-Type': 'application/json'}
+    if req.method == 'OPTIONS': route.fulfill(status=204, headers=h); return
+    GH_CALLS.append((req.method, req.url.split('api.github.com')[1], req.headers.get('authorization', '')))
+    if req.method == 'POST' and req.url.endswith('/dispatches'): route.fulfill(status=204, headers=h); return
+    if '/runs' in req.url:
+        t = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
+        route.fulfill(status=200, headers=h, body=json.dumps({'workflow_runs': [{'created_at': t, 'status': 'completed', 'conclusion': 'success'}]})); return
+    if '/contents/deals.json' in req.url:
+        if os.environ.get('DEALS_FEED') == 'missing': route.fulfill(status=404, headers=h, body='{"message": "Not Found"}'); return
+        d = sample_feed(); d['updated'] = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
+        route.fulfill(status=200, headers=h, body=json.dumps(d)); return
+    route.fulfill(status=404, headers=h, body='{}')
+
 FEED_CALLS = []
 def deals_feed(route, req):
     FEED_CALLS.append(req.url)
@@ -158,6 +175,7 @@ def open_page(p, dark=False, w=390, h=844):
     ctx.route(re.compile(r'https://api\.anthropic\.com/.*'), claude)
     ctx.route(re.compile(r'https://(www\.)?(google|gemini)\.com.*'), lambda r, q: r.fulfill(status=200, body='ok'))
     ctx.route(re.compile(r'https://raw\.githubusercontent\.com/.*/deals/deals\.json.*'), deals_feed)
+    ctx.route(re.compile(r'https://api\.github\.com/.*'), github_api)
     page = ctx.new_page()
     errs = []
     page.on('console', lambda m: errs.append(f'console.{m.type}: {m.text}') if m.type in ('error', 'warning') else None)

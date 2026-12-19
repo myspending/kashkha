@@ -40,7 +40,7 @@ with sync_playwright() as p:
     ok('no second request for the same headlines', len(CALLS) == n_calls + 1)
     ok('company news dropped by Gemini', 'not a deal' not in ' '.join(page.locator('.deal').all_inner_texts()))
     titles = page.locator('.deal').all_inner_texts()
-    ok('only my brands and Egypt: ' + str(len(titles)), len(titles) == 4 and not any('Dubai' in t or 'Baghdad' in t for t in titles))
+    ok('my brands, Egypt first, Dubai under other countries: ' + str(len(titles)), len(titles) == 5 and 'Dubai' in titles[-1] and not any('Baghdad' in t for t in titles))
     ok('bad link dropped', 'no link' not in ' '.join(titles))
     ok('no Gemini search button (no free web search)', page.locator('[data-act="findDeals"]').count() == 0)
     shot(page, '97b-deals-feed')
