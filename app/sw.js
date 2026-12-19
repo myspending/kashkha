@@ -1,7 +1,7 @@
 /* Kashkha · works offline. Made by tools/release.py: don't edit the list by hand. */
-const VERSION = '1.0.4';
+const VERSION = '1.0.5';
 const RELEASED = '2026-12-19';
-const NOTES = 'Erase everything now asks for a 4-digit PIN|Restoring a backup asks for it too';
+const NOTES = 'Deals: honest message, Google stopped free web search for new keys|One news link per brand, for all your countries|Clearer limit messages: per minute, per day, or not in the free plan';
 const CACHE = 'kashkha-' + VERSION;
 const FILES = [
   "./",
@@ -38,6 +38,7 @@ const FILES = [
   "icons/icon-maskable-512.png",
   "js/ai.js",
   "js/app.js",
+  "js/deals.js",
   "js/engine.js",
   "js/images.js",
   "js/palette.js",

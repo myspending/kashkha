@@ -422,6 +422,9 @@ html[data-theme="dark"] .cta-card { background: #1D2A5C; }
 .deal b { font-size: 14px; }
 .deal small { display: block; font-size: 12px; color: var(--text3); margin-top: 2px; }
 .deal .pct { float: right; font: 800 18px Bricolage, Inter, sans-serif; color: #D93A3F; }
+.deal small.src { font-size: 11.5px; color: var(--text3); opacity: .85; margin-top: 4px; }
+.feedhead { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 22px 2px 4px; font-size: 13px; font-weight: 600; color: var(--text2); }
+.feedhead span { display: inline-flex; align-items: center; gap: 6px; }
 
 /* ---------- skeleton ---------- */
 .sk { background: linear-gradient(100deg, var(--soft) 30%, var(--soft2) 50%, var(--soft) 70%); background-size: 300% 100%; animation: sk 1.4s ease-in-out infinite; border-radius: var(--r); }

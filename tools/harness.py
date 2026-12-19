@@ -40,6 +40,42 @@ def answer_for(text, has_image, search):
         return 'OK'
     return {'reply': 'Hello'}
 
+def google_429(model, kind):
+    """The 429 answers Google really sends: over the daily or per-minute limit, or "limit: 0" (not in the free plan)."""
+    quota = {'day': ('GenerateRequestsPerDayPerProjectPerModel-FreeTier', '20'), 'minute': ('GenerateRequestsPerMinutePerProjectPerModel-FreeTier', '5'),
+             'zero': ('GenerateRequestsPerDayPerProjectPerModel-FreeTier', '0')}[kind]
+    return {'error': {'code': 429, 'status': 'RESOURCE_EXHAUSTED',
+                      'message': 'You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: '
+                                 'https://ai.google.dev/gemini-api/docs/rate-limits.\n* Quota exceeded for metric: generativelanguage.googleapis.com/'
+                                 f'generate_content_free_tier_requests, limit: {quota[1]}, model: {model}\nPlease retry in 41.2s.',
+                      'details': [{'@type': 'type.googleapis.com/google.rpc.QuotaFailure', 'violations': [{'quotaMetric': 'generativelanguage.googleapis.com/generate_content_free_tier_requests',
+                                   'quotaId': quota[0], 'quotaDimensions': {'location': 'global', 'model': model}, 'quotaValue': quota[1]}]},
+                                  {'@type': 'type.googleapis.com/google.rpc.RetryInfo', 'retryDelay': '41s'}]}}
+
+# sample deal news, as the helper on GitHub writes it (made up for tests)
+def sample_feed():
+    t = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() - 2 * 3600))
+    d = lambda n: time.strftime('%Y-%m-%d', time.gmtime(time.time() - n * 86400))
+    it = lambda i, b, c, title, disc, src, n, ends='': {'id': 'S%02d' % i, 'brands': b, 'country': c, 'title': title, 'orig': title, 'discount': disc, 'ends': ends,
+                                                       'url': 'https://news.google.com/rss/articles/SAMPLE%02d' % i, 'source': src, 'date': d(n), 'ai': True}
+    return {'v': 1, 'updated': t, 'every': 6, 'items': [
+        it(1, ['Zara'], 'Egypt', 'Winter sale on most of the store', 'up to 50%', 'Sample News', 1, '31 Dec'),
+        it(2, ['LC Waikiki'], 'Egypt', 'New Year offers on jackets and knitwear', '30%', 'Sample Daily', 2),
+        it(3, ['H&M'], 'UAE', 'Member sale in Dubai stores', 'up to 60%', 'Sample Gulf', 1),
+        it(4, [], 'Egypt', 'Mall winter sale weekend in Cairo', '', 'Sample Cairo', 3),
+        it(5, ['Nike'], 'Iraq', 'Sportswear discount in Baghdad', '20%', 'Sample Iraq', 4),
+        it(6, ['Bershka', 'Pull&Bear'], 'Egypt', 'End of season sale starts', 'up to 40%', 'Sample News', 5),
+        {'id': 'BAD', 'title': 'no link', 'url': 'javascript:alert(1)'}], 'skip': []}
+
+FEED_CALLS = []
+def deals_feed(route, req):
+    FEED_CALLS.append(req.url)
+    mode = os.environ.get('DEALS_FEED', 'sample')
+    h = {'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json'}
+    if mode == 'missing': route.fulfill(status=404, headers=h, body='404: Not Found'); return
+    body = open(mode, encoding='utf-8').read() if os.path.exists(mode) else json.dumps(sample_feed())
+    route.fulfill(status=200, headers=h, body=body)
+
 def gemini(route, req):
     if req.method == 'OPTIONS':
         route.fulfill(status=204, headers={'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': 'POST, GET'}); return
@@ -59,7 +95,7 @@ def gemini(route, req):
         return
     full = os.environ.get('GEMINI_429', '')
     if full == 'all' or (full and full == model):
-        route.fulfill(status=429, headers={'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json'}, body=json.dumps({'error': {'code': 429, 'message': 'Resource has been exhausted', 'status': 'RESOURCE_EXHAUSTED'}})); return
+        route.fulfill(status=429, headers={'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json'}, body=json.dumps(google_429(model, os.environ.get('GEMINI_429_KIND', 'day')))); return
     has_img = 'inline_data' in text
     ans = answer_for(text, has_img, 'google_search' in text)
     out = ans if isinstance(ans, str) else json.dumps(ans)
@@ -81,7 +117,7 @@ def claude(route, req):
     if req.method == 'OPTIONS':
         route.fulfill(status=204, headers={'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': 'POST'}); return
     text = req.post_data or ''
-    CALLS.append(('claude', text[:300]))
+    CALLS.append(('claude', text[:300] + (' [web_search]' if 'web_search' in text else '')))
     ans = answer_for(text, '"image"' in text, 'web_search' in text)
     out = ans if isinstance(ans, str) else json.dumps(ans)
     route.fulfill(status=200, headers={'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json'}, body=json.dumps({'content': [{'type': 'text', 'text': out}]}))
@@ -97,6 +133,7 @@ def open_page(p, dark=False, w=390, h=844):
     ctx.route(re.compile(r'https://models\.github\.ai/.*'), github)
     ctx.route(re.compile(r'https://api\.anthropic\.com/.*'), claude)
     ctx.route(re.compile(r'https://(www\.)?(google|gemini)\.com.*'), lambda r, q: r.fulfill(status=200, body='ok'))
+    ctx.route(re.compile(r'https://raw\.githubusercontent\.com/.*/deals/deals\.json.*'), deals_feed)
     page = ctx.new_page()
     errs = []
     page.on('console', lambda m: errs.append(f'console.{m.type}: {m.text}') if m.type in ('error', 'warning') else None)

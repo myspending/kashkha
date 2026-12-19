@@ -8,14 +8,14 @@ import { TYPES, PATTERNS } from './engine.js';
 export const PROVIDERS = {
   gemini: {
     name: 'Gemini', by: 'Google', color: 'linear-gradient(135deg,#4285F4,#9B72CB 55%,#D96570)', letter: 'G',
-    free: true, vision: true, search: true, keyHint: 'AQ.… (or AIza…)', keyUrl: 'https://aistudio.google.com/api-keys',
+    free: true, vision: true, search: false, keyHint: 'AQ.… (or AIza…)', keyUrl: 'https://aistudio.google.com/api-keys',
     models: ['gemini-helium', 'gemini-4-hydrogen', 'gemini-flash-latest'],
     limitNote: 'Google doesn’t publish the free number. AI Studio shows it under Rate limits (about 20 a day)', resets: 'pacific',
   },
   // the same Gemini key, a lighter model with its own, bigger free allowance: used when the main one is full
   'gemini-lite': {
     name: 'Gemini Flash-Lite', by: 'Google', twin: 'gemini', color: 'linear-gradient(135deg,#4285F4,#9B72CB 55%,#D96570)', letter: 'G',
-    free: true, vision: true, search: false, models: ['gemini-flash-lite-latest', 'gemini-3.5-flash-lite', 'gemini-2.5-flash-lite'],
+    free: true, vision: true, search: false, models: ['gemini-flash-lite-latest', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'],
     limitNote: 'About 500 free a day', resets: 'pacific',
   },
   github: {
@@ -108,7 +108,7 @@ export function activeAI(need) {
 }
 
 /* ---------- calling the AIs ---------- */
-class AIError extends Error { constructor(kind, msg, retryAt) { super(msg); this.kind = kind; this.retryAt = retryAt; } }
+class AIError extends Error { constructor(kind, msg, retryAt, daily) { super(msg); this.kind = kind; this.retryAt = retryAt; this.daily = !!daily; } }
 const withTimeout = (ms, fn) => { const c = new AbortController(); const t = setTimeout(() => c.abort(), ms); return fn(c.signal).finally(() => clearTimeout(t)); };
 async function http(url, init, ms = 60000) {
   let r;
@@ -119,7 +119,15 @@ async function http(url, init, ms = 60000) {
   if (!r.ok) {
     const msg = (body && (body.error && (body.error.message || body.error.code) || body.message)) || text.slice(0, 200) || ('HTTP ' + r.status);
     const ra = +(r.headers.get('retry-after') || 0);
-    if (r.status === 429) throw new AIError('limit', 'Free limit reached.', ra ? Date.now() + ra * 1000 : 0);
+    if (r.status === 429) {
+      // Google says which limit it is: "limit: 0" means not in the free plan at all; per minute means wait a minute; per day means done until the reset
+      if (/limit:\s*0\b|"quotaValue":\s*"0"/.test(text)) throw new AIError('notfree', 'Not included in Google’s free plan for your key.');
+      const wait = +((text.match(/"retryDelay":\s*"(\d+)/) || [])[1] || 0) || ra;
+      if (/PerMinute|per minute/i.test(text)) throw new AIError('limit', 'Too many in one minute. Try again in a minute.', Date.now() + Math.max(wait, 20) * 1000);
+      if (/PerDay|per day/i.test(text)) throw new AIError('limit', 'Free limit for today reached.', 0, true);
+      throw new AIError('limit', 'Free limit reached.', ra ? Date.now() + ra * 1000 : 0);
+    }
+    if (r.status === 404 && /no longer available to new users/i.test(text)) throw new AIError('model', 'Google stopped this model for new keys. Pick another in AI settings.');
     if (r.status === 401 || r.status === 403 || /api key|API_KEY|unauthori|invalid.*key|permission/i.test(msg)) throw new AIError('auth', 'Key not accepted. Check it in AI settings.');
     if (/credit balance|billing|quota/i.test(msg) && r.status === 400) throw new AIError('limit', 'No credit or quota left.');
     if (r.status === 404) throw new AIError('model', 'This model is not available. Pick another in AI settings.');
@@ -197,17 +205,9 @@ async function claude(req) {
   if (!text) throw new AIError('bad', 'Empty answer.');
   return { text, sources };
 }
-/* deals: Gemini 2.5 Flash and Flash-Lite include free Google Search (up to 500 a day); newer models don't on the free plan */
-async function geminiSearch(req) {
-  let last;
-  for (const m of ['gemini-2.5-flash', 'gemini-2.5-flash-lite', conf('gemini').model]) {
-    try { return await gemini(req, m); }
-    catch (e) { last = e; if (e.kind !== 'model' && e.kind !== 'bad') throw e; }
-  }
-  throw last;
-}
+/* Web search: since 1 Dec 2026 Google's free plan has no web search for new keys (it answers "limit: 0"), so only Claude searches */
 const CALL = {
-  gemini: req => req.search ? geminiSearch(req) : gemini(req, conf('gemini').model || 'gemini-helium'),
+  gemini: req => gemini(req, conf('gemini').model || 'gemini-helium'),
   'gemini-lite': req => gemini(req, conf('gemini-lite').model || 'gemini-flash-lite-latest'),
   github, claude,
 };
@@ -215,17 +215,16 @@ const CALL = {
 /* ask the first AI that can answer; switch when one is full or unreachable */
 export async function ask(req) {
   const list = chain({ vision: req.messages.some(m => m.images && m.images.length), search: req.search });
-  if (!list.length) throw new AIError('none', req.search ? 'Searching the web needs Gemini or Claude. Add a key in AI settings.' : 'Connect a free AI first (Profile › AI).');
+  if (!list.length) throw new AIError('none', req.search ? 'Searching the web needs a Claude key (paid). Google’s free plan has no web search for new keys.' : 'Connect a free AI first (Profile › AI).');
   const fails = [];
   // AIs with requests left first; one that only reached the limit you set (not the real one) is still tried last
-  // a web search on Gemini uses its own free allowance, so a full main model doesn't stop it
-  const st = p => req.search && p === 'gemini' ? { full: false, fullUntil: 0 } : usage(p);
+  const st = p => usage(p);
   const order = [...list.filter(p => !st(p).full), ...list.filter(p => st(p).full && !st(p).fullUntil)];
   for (const p of list) if (st(p).fullUntil) fails.push(`${PROVIDERS[p].name}: free limit used up until ${timeOf(st(p).fullUntil)}`);
   for (const p of order) {
     try {
       const res = await CALL[p](req);
-      if (!(req.search && p === 'gemini')) count(p);      // web searches have their own free allowance
+      count(p);
       if (req.json) {
         const data = parseJSON(res.text);
         if (data === undefined) throw new AIError('bad', 'The answer was not in the right shape.');
@@ -234,10 +233,10 @@ export async function ask(req) {
       return { text: res.text, sources: res.sources, by: p };
     } catch (e) {
       const err = e instanceof AIError ? e : new AIError('bad', e.message || String(e));
-      if (err.kind === 'limit' && !(req.search && p === 'gemini')) markFull(p, err.retryAt && PROVIDERS[p].resets !== 'pacific' ? err.retryAt : 0);
+      if (err.kind === 'limit') markFull(p, limitUntil(p, err));
+      else if (err.kind === 'notfree') markErr(p, err.message, 'model');
       else if (err.kind === 'auth' || err.kind === 'model' || err.kind === 'network') markErr(p, err.message, err.kind);
       fails.push(`${PROVIDERS[p].name}: ${err.message}`);
-      if (req.search && p === 'gemini' && err.kind !== 'auth') fails[fails.length - 1] += ' (free web search: try again later)';
     }
   }
   const e = new AIError('all', fails.join('\n'));
@@ -256,6 +255,14 @@ export function parseJSON(t) {
   return undefined;
 }
 
+/* until when an AI that said "limit" should rest. Google doesn't always say which limit:
+ * if this phone has counted only a few requests today, it's the per-minute one, so try again in a minute */
+function limitUntil(p, err) {
+  if (err.retryAt) return err.retryAt;
+  if (!err.daily && PROVIDERS[p].resets === 'pacific' && usage(p).left > 2) return Date.now() + 60e3;
+  return 0;
+}
+
 /* test a key: a tiny request that also proves the app can reach it */
 export async function test(p) {
   const ms = (typeof window !== 'undefined' && window.__kTestMs) || 60000;
@@ -265,8 +272,12 @@ export async function test(p) {
     count(p);
     return { ok: true, msg: 'Connected' };
   } catch (e) {
-    if (e.kind === 'limit') { markFull(p); return { ok: false, msg: 'Works, but the free limit is used up for now.' }; }
+    if (e.kind === 'limit') {
+      const until = limitUntil(p, e); markFull(p, until);
+      return { ok: false, msg: until && until - Date.now() < 5 * 60e3 ? 'Works, but busy for a minute. Try again in a minute.' : 'Works, but the free limit is used up for now.' };
+    }
     // Gemini: if the main model is slow or busy, check the key with the lighter one
+    if (e.kind === 'notfree') e.kind = 'model';
     if (p === 'gemini' && (e.kind === 'timeout' || e.kind === 'busy' || e.kind === 'model') && conf('gemini-lite').model) {
       try {
         await CALL['gemini-lite'](req);
@@ -297,13 +308,13 @@ export async function geminiModels() {
   const key = S.settings.ai.gemini.key.trim();
   const j = await http('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers: { 'x-goog-api-key': key } }, 20000);
   return ((j && j.models) || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
-    .map(m => m.name.replace(/^models\//, '')).filter(n => /^gemini-/.test(n) && !/image|tts|audio|live|embedding|omni|transcribe|decision|neon|carbon|robotics|computer|preview-\d\d-\d\d|exp/.test(n));
+    .map(m => m.name.replace(/^models\//, '')).filter(n => /^gemini-/.test(n) && !/image|tts|audio|live|embedding|omni|transcribe|decision|neon|carbon|robotics|computer|preview-\d\d-\d\d|exp/.test(n) && !/^gemini-[12]\./.test(n));
 }
 /* the lighter backup this key can use */
 export function bestLite(list, current) {
   if (!list.length) return current;
   if (current && list.includes(current)) return current;
-  return ['gemini-flash-lite-latest', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-2.5-flash-lite'].find(m => list.includes(m)) || current;
+  return ['gemini-flash-lite-latest', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'].find(m => list.includes(m)) || current;
 }
 
 /* ---------- jobs ---------- */

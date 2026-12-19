@@ -54,7 +54,7 @@ with sync_playwright() as p:
     # shopping
     tap(page, '#gapBanner', 1500); shot(page, '70-shop-missing')
     tap(page, '[data-act="toList"]', 500)
-    tap(page, '[data-act="shopTab"][data-v="deals"]', 500); tap(page, '[data-act="findDeals"]', 2500); hide_toast(page); shot(page, '71-shop-deals')
+    tap(page, '[data-act="shopTab"][data-v="deals"]', 1500); hide_toast(page); shot(page, '71-shop-deals')
     tap(page, '[data-act="shopTab"][data-v="list"]', 500); shot(page, '72-shop-list')
     # Gemini full: switches to GitHub Models
     os.environ['GEMINI_429'] = 'all'
