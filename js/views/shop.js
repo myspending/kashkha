@@ -4,11 +4,11 @@ import { S, saveSettings, saveCache } from '../store.js';
 import { shoppingGaps, dontBuy } from '../engine.js';
 import { colorOf, tint } from '../palette.js';
 import { anyAI, findDeals } from '../ai.js';
-import { feed, feedState, loadFeed, mine, markSeen, judge, canJudge, countryRank, checkState, checkNow, hasKey, saveKey, KEY_URL } from '../deals.js';
+import { feed, feedState, loadFeed, mine, markSeen, judge, canJudge, countryRank, checkState, checkNow, hasKey, saveKey, testKey, KEY_URL } from '../deals.js';
 import { theme, by, glyph } from '../ui.js';
 import { app } from '../app.js';
 
-const SH = { busy: false, err: '', gaps: null, sig: '', dealC: '', dealB: '' };
+const SH = { busy: false, err: '', gaps: null, sig: '', fC: [], fB: [] };
 const list = () => S.settings.shopList || (S.settings.shopList = []);
 
 function missing() {
@@ -40,21 +40,36 @@ const ago = t => {
 const dayOf = k => { const d = /^\d{4}-\d\d-\d\d$/.test(k || '') ? new Date(k + 'T12:00:00') : null; return d ? d.toLocaleDateString([], { day: 'numeric', month: 'short' }) : ''; };
 const dealCard = (x, place = true) => `<a class="deal press" href="${esc(x.url)}" target="_blank" rel="noopener">${x.discount ? `<span class="pct">${esc(x.discount)}</span>` : ''}<b>${esc(x.brands.join(' · ') || 'Sale event')}</b>${place ? ` · <span class="sub-t">${esc(x.country)}</span>` : ''}<small>${esc(x.title)}${x.ends ? ' · until ' + esc(x.ends) : ''}</small><small class="src">${esc(x.source)}${x.date ? ' · ' + esc(dayOf(x.date)) : ''}</small></a>`;
 const spin = '<span class="spin" style="width:13px;height:13px;border-width:2px"></span>';
-/* filters: country (yours in your order, then "Other") and brand (yours, then "Sale events") */
-function dealFilters(list) {
-  const d = S.settings.deals, rank = countryRank();
-  const nC = c => list.filter(x => c === 'other' ? !x.mine : x.country === c).length;
+/* filter: any countries and any brands you tick; nothing ticked = everything */
+const pass = x => (!SH.fC.length || SH.fC.includes(x.country)) && (!SH.fB.length || (x.brands.length ? x.brands.some(b => SH.fB.includes(b)) : SH.fB.includes('events')));
+const fCount = () => SH.fC.length + SH.fB.length;
+function filterBody() {
+  const d = S.settings.deals, list = mine().list;
+  const nC = c => list.filter(x => x.country === c).length;
   const nB = b => list.filter(x => b === 'events' ? !x.brands.length : x.brands.includes(b)).length;
-  const chip = (act, v, label, n, on) => `<button class="chip sm ${on ? 'on' : ''} ${n ? '' : 'zero'}" data-act="${act}" data-v="${esc(v)}">${esc(label)}${n ? ` <span class="n">${n}</span>` : ''}</button>`;
-  const others = rank.filter(c => !d.countries.includes(c));
-  return `<div class="chips fchips">${chip('dealC', '', 'All countries', list.length, !SH.dealC)}${d.countries.map(c => chip('dealC', c, c, nC(c), SH.dealC === c)).join('')}${others.length ? chip('dealC', 'other', 'Other countries', nC('other'), SH.dealC === 'other') : ''}</div>
-  <div class="chips fchips">${chip('dealB', '', 'All brands', list.length, !SH.dealB)}${d.brands.map(b => chip('dealB', b, b, nB(b), SH.dealB === b)).join('')}${chip('dealB', 'events', 'Sale events', nB('events'), SH.dealB === 'events')}</div>`;
+  const row = (act, v, label, n, on) => `<button class="row press frow" data-act="${act}" data-v="${esc(v)}"><span class="ck ${on ? 'on' : ''}">${on ? ic('check', 14, 3) : ''}</span><span class="rt"><b>${esc(label)}</b></span><span class="rv">${n ? (n === 1 ? '1 deal' : n + ' deals') : 'none now'}</span></button>`;
+  const shown = list.filter(pass).length;
+  return `${sheetHead('Filter deals', 'Tick what you want to see. Nothing ticked shows everything.')}
+    <div class="h3" style="margin-top:14px">Countries</div>
+    <div class="group">${countryRank().map(c => row('fC', c, c, nC(c), SH.fC.includes(c))).join('')}</div>
+    <div class="h3">Brands</div>
+    <div class="group">${d.brands.map(b => row('fB', b, b, nB(b), SH.fB.includes(b))).join('')}${row('fB', 'events', 'Sale events (malls, festivals)', nB('events'), SH.fB.includes('events'))}</div>
+    <div class="acts"><button class="btn sec press" data-act="fClear" ${fCount() ? '' : 'disabled'}>Clear</button><button class="btn press" data-act="fShow">Show ${shown === 1 ? '1 deal' : shown + ' deals'}</button></div>`;
 }
+let FS = null;
+const redrawFilter = () => { if (FS && FS.alive) { const top = FS.el.scrollTop; FS.el.innerHTML = '<div class="grab"></div>' + filterBody(); FS.el.scrollTop = top; } };
+ACT.dealFilter = () => { FS = openSheet(filterBody(), { onClose: () => { FS = null; redraw(); } }); };
+ACT.fC = el => { const v = el.dataset.v; SH.fC = SH.fC.includes(v) ? SH.fC.filter(x => x !== v) : [...SH.fC, v]; redrawFilter(); };
+ACT.fB = el => { const v = el.dataset.v; SH.fB = SH.fB.includes(v) ? SH.fB.filter(x => x !== v) : [...SH.fB, v]; redrawFilter(); };
+ACT.fClear = () => { SH.fC = []; SH.fB = []; redrawFilter(); redraw(); };
+ACT.fShow = () => { if (FS) FS.close(); };
 function feedBlock(f, st, ck) {
   if (!f) return st.busy ? '<div class="working" style="padding:28px 0"><span class="spin lg"></span><p>Getting the latest deals…</p></div>' : '';
   const m = mine(f);
   const busy = ck.running || st.busy;
-  const head = `<div class="feedhead"><span>${ic('bell', 15, 2.2)}${f.missing || !f.items ? 'No deals collected yet' : `Sale news · updated ${esc(ago(f.updated))}`}</span><button class="btn xs sec" data-act="dealsCheck" ${busy ? 'disabled' : ''}>${busy ? spin : 'Check now'}</button></div>`;
+  const nF = fCount();
+  const head = `<div class="feedhead"><span>${ic('bell', 15, 2.2)}${f.missing || !f.items ? 'No deals collected yet' : `Sale news · updated ${esc(ago(f.updated))}`}</span>
+    <span class="fh-r">${f.items && m.list.length ? `<button class="ibtn press fbtn ${nF ? 'on' : ''}" data-act="dealFilter" aria-label="Filter">${ic('sliders', 17, 2.1)}${nF ? `<i class="n">${nF}</i>` : ''}</button>` : ''}<button class="btn xs sec" data-act="dealsCheck" ${busy ? 'disabled' : ''}>${busy ? spin : 'Check now'}</button></span></div>`;
   const status = ck.running ? `<p class="help" style="display:flex;gap:8px;align-items:center">${spin}${esc(ck.msg)}</p>`
     : ck.err ? `<div class="warnbox">${ic('info', 18, 2.2)}<div><b>Couldn’t check now</b><p>${esc(ck.err)}</p></div></div>`
       : st.judging ? `<p class="help" style="display:flex;gap:8px;align-items:center">${spin}Gemini is checking new headlines…</p>`
@@ -62,18 +77,17 @@ function feedBlock(f, st, ck) {
           : st.judgeErr ? `<p class="help">Gemini couldn’t check new headlines right now (${esc(st.judgeErr.slice(0, 120))}), so these are only clear matches.</p>` : '';
   if (f.missing || !f.items) return head + status;
   // the list, filtered, grouped by country in your order
-  const pick = m.list.filter(x => (!SH.dealC || (SH.dealC === 'other' ? !x.mine : x.country === SH.dealC))
-    && (!SH.dealB || (SH.dealB === 'events' ? !x.brands.length : x.brands.includes(SH.dealB))));
+  const pick = m.list.filter(pass);
   const groups = [];
   for (const x of pick) {
     const g = x.mine ? x.country : 'Other countries';
     if (!groups.length || groups[groups.length - 1].g !== g) groups.push({ g, items: [] });
     groups[groups.length - 1].items.push(x);
   }
-  const what = [SH.dealB === 'events' ? 'sale events' : SH.dealB ? SH.dealB + ' deals' : 'deals', SH.dealC === 'other' ? 'in other countries' : SH.dealC ? 'in ' + SH.dealC : ''].filter(Boolean).join(' ');
+  const active = nF ? `<div class="factive">${ic('sliders', 14, 2.2)}<span>${esc([...SH.fC, ...SH.fB.map(b => b === 'events' ? 'Sale events' : b)].join(', '))}</span><button data-act="fClear">Clear</button></div>` : '';
   const body = groups.length ? groups.map(g => `<div class="h3">${esc(g.g)}</div>${g.items.slice(0, 30).map(x => dealCard(x, g.g === 'Other countries')).join('')}`).join('')
-    : st.judging && m.waiting ? '' : `<p class="help" style="margin-top:14px">No ${esc(what)} in the news from the last 3 weeks.</p>`;
-  return head + status + (m.list.length ? dealFilters(m.list) : '') + body;
+    : st.judging && m.waiting ? '' : `<p class="help" style="margin-top:14px">${nF ? 'No deals match this filter right now.' : 'No sale news for your brands in the last 3 weeks.'}</p>`;
+  return head + status + active + body;
 }
 function deals() {
   const d = S.settings.deals, f = feed(), st = feedState(), ck = checkState(), c = S.cache.deals;
@@ -145,13 +159,11 @@ ACT.findDeals = async () => {
   SH.busy = false;
   if (app.ui.sub === 'shop') app.render({ same: true });
 };
-ACT.dealC = el => { SH.dealC = el.dataset.v; app.render({ same: true }); };
-ACT.dealB = el => { SH.dealB = el.dataset.v; app.render({ same: true }); };
 const redraw = () => { if (app.ui.sub === 'shop' && app.ui.args.tab === 'deals') app.render({ same: true }); };
 ACT.dealsCheck = async () => {
   if (!hasKey()) { keySheet(); return; }
   const ok = await checkNow(redraw);
-  if (ok) toast('Deals checked');
+  if (ok) { S.settings.ghKeyOk = Date.now(); saveSettings(); toast('Deals checked'); }
 };
 /* one-time setup for Check now: a GitHub key that can only start the deals check */
 export function keySheet(after = '') {
@@ -171,7 +183,10 @@ ACT.ghKeySave = async () => {
   if (!/^(github_pat_|ghp_)[A-Za-z0-9_]{20,}$/.test(v.trim())) { toast('That doesn’t look like a GitHub key. It starts with github_pat_'); return; }
   saveKey(v);
   const t = topSheet(); if (t) t.close();
-  toast('Key saved on this iPhone');
-  if (app.ui.sub === 'shop') { app.render({ same: true }); if (await checkNow(redraw)) toast('Deals checked'); }
-  else app.render({ same: true });
+  if (app.ui.sub === 'shop') { app.render({ same: true }); if (await checkNow(redraw)) toast('Key works. Deals checked'); return; }
+  toast('Checking the key with GitHub…');
+  const r = await testKey();
+  S.settings.ghKeyOk = r.ok ? Date.now() : 0; saveSettings();
+  toast(r.ok ? 'Key works' : r.msg, { ms: r.ok ? 2500 : 6000 });
+  app.render({ same: true });
 };

@@ -45,7 +45,7 @@ export const COUNTRIES = ['Egypt', 'Iraq', 'Bahrain', 'UAE', 'Saudi Arabia', 'Ku
 export const S = { items: [], looks: [], history: [], chat: [], settings: null, usage: {}, cache: {} };
 
 export const DEFAULT_SETTINGS = () => ({
-  name: '', theme: 'auto', look: 'bento', onboarded: false, ghKey: '',
+  name: '', theme: 'auto', look: 'bento', onboarded: false, ghKey: '', ghKeyOk: 0,
   style: { likes: [], avoid: [], vibes: ['Smart casual'], notes: '' },
   ai: {
     order: ['gemini', 'claude'], auto: true,
@@ -225,7 +225,7 @@ export async function exportAll() {
   // AI keys, the GitHub key and the PIN never leave this phone, not even in a backup
   for (const p of ['gemini', 'claude']) settings.ai[p].key = '';
   delete settings.pin;
-  settings.ghKey = '';
+  settings.ghKey = ''; settings.ghKeyOk = 0;
   return JSON.stringify({
     app: 'kashkha', v: 1, at: new Date().toISOString(),
     items: S.items, looks: S.looks, history: S.history, chat: S.chat, settings,
@@ -250,7 +250,7 @@ export async function importAll(text) {
   const settings = merge(DEFAULT_SETTINGS(), d.settings || {});
   for (const p of ['gemini', 'claude']) settings.ai[p].key = keys[p] || '';
   if (pin) settings.pin = pin; else delete settings.pin;
-  settings.ghKey = ghKey || '';
+  settings.ghKey = ghKey || ''; settings.ghKeyOk = S.settings.ghKeyOk || 0;
   await put('kv', settings, 'settings');
   await load();
   return S.items.length;

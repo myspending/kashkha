@@ -70,13 +70,14 @@ export function mine(f = feed()) {
   out.list.sort((a, b) => r(a.country) - r(b.country) || (a.brands.length ? 0 : 1) - (b.brands.length ? 0 : 1) || (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
   return out;
 }
-/* the red dot on Today's bag: new deals in your own countries */
-export function hasNew() {
+/* the number on Today's Deals button: new deals in your own countries */
+export function newCount() {
   const f = feed();
-  if (!f || !f.items) return false;
+  if (!f || !f.items) return 0;
   const seen = new Set(f.seen || []);
-  return mine(f).list.some(x => x.mine && !seen.has(x.id));
+  return mine(f).list.filter(x => x.mine && !seen.has(x.id)).length;
 }
+export const hasNew = () => newCount() > 0;
 export function markSeen() {
   const f = feed();
   if (!f || !f.items || !hasNew()) return;
@@ -86,10 +87,20 @@ export function markSeen() {
 
 /* get the newest file; asks at most every 20 minutes unless you tap Refresh */
 export const hasKey = () => !!(S.settings.ghKey || '').trim();
-const gh = (path, init = {}) => fetch(API + path, {
+const gh = (path, init = {}, base = API) => fetch(base + path, {
   ...init, cache: 'no-store',
-  headers: { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', Authorization: 'Bearer ' + S.settings.ghKey.trim(), ...(init.headers || {}) },
+  headers: { Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + S.settings.ghKey.trim(), ...(init.headers || {}) },
 });
+/* is the saved key accepted by GitHub, and does it reach the kashkha repo? (starts nothing) */
+export async function testKey() {
+  try {
+    const u = await gh('/user', {}, 'https://api.github.com');
+    if (u.status === 401) return { ok: false, msg: 'GitHub didn’t accept this key. Make a new one and paste it again.' };
+    const r = await gh('/actions/workflows/deals.yml');
+    if (r.ok) return { ok: true, msg: 'Key works' };
+    return { ok: false, msg: 'GitHub answered ' + r.status + '. Check the key has the kashkha repo and Actions: Read and write.' };
+  } catch (e) { return { ok: false, msg: navigator.onLine === false ? 'No internet right now.' : 'Can’t reach GitHub from the app right now.' }; }
+}
 export function loadFeed(force) {
   const f = feed();
   if (pending) return pending;
@@ -98,8 +109,9 @@ export function loadFeed(force) {
   pending = (async () => {
     try {
       // with your GitHub key, read it through GitHub's API: always the newest copy
-      const r = hasKey() ? await gh('/contents/deals.json?ref=deals', { headers: { Accept: 'application/vnd.github.raw+json' } })
-        : await fetch(`${FEED}?t=${Math.floor(Date.now() / 120e3)}`, { cache: 'no-store' });
+      let r = hasKey() ? await gh('/contents/deals.json?ref=deals', { headers: { Accept: 'application/vnd.github.raw+json' } }).catch(() => null) : null;
+      // no key, or GitHub turned the key down: read the public copy instead
+      if (!r || r.status === 401 || r.status === 403) r = await fetch(`${FEED}?t=${Math.floor(Date.now() / 120e3)}`, { cache: 'no-store' });
       if (r.status === 404) S.cache.feed = { ...(f || {}), at: Date.now(), missing: true, items: f && f.items ? f.items : null };
       else if (!r.ok) throw new Error('HTTP ' + r.status);
       else {
