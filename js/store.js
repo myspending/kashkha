@@ -75,6 +75,9 @@ export async function load() {
   S.settings = merge(DEFAULT_SETTINGS(), settings);
   // 1.0.0 used "Flash latest" by default; Gemini Helium is Google's newer free model
   if (S.settings.ai.gemini.model === 'gemini-flash-latest' && !S.settings.ai.gemini.picked) S.settings.ai.gemini.model = 'gemini-helium';
+  // Google stopped the 2.x models for new keys (Dec 2026)
+  if (/^gemini-2\./.test(S.settings.ai.gemini.model)) S.settings.ai.gemini.model = 'gemini-helium';
+  if (/^gemini-2\./.test(S.settings.ai.gemini.backup || '')) S.settings.ai.gemini.backup = 'gemini-flash-lite-latest';
   S.usage = usage || {};
   S.cache = cache || {};
   try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) { /* ignore */ }
