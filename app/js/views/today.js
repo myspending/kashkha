@@ -7,7 +7,7 @@ import { getWeather, describe, searchCity, hereNow } from '../weather.js';
 import { bento, skeletonBento, spark, by } from '../ui.js';
 import { SAMPLES } from '../samples.js';
 import { app } from '../app.js';
-import { feed, feedState, loadFeed, hasNew, judge } from '../deals.js';
+import { feed, feedState, loadFeed, newCount, judge } from '../deals.js';
 
 export const T = { day: '', occ: '', wx: null, wxTried: false, ctx: null, seq: [], idx: 0, look: null, styling: false, enter: true, sig: '' };
 export const defaultOcc = () => { const d = new Date().getDay(); return d === 5 || d === 6 ? 'Day out' : 'Work'; };
@@ -82,12 +82,13 @@ function refreshInsight() {
   if (el) el.outerHTML = insight();
 }
 
+const dealBtn = n => `<button class="dealbtn press" data-act="shop" data-tab="deals" aria-label="Deals${n ? ', ' + n + ' new' : ''}">${ic('bag', 19, 2.1)}<span>Deals</span>${n ? `<i class="n">${n > 9 ? '9+' : n}</i>` : ''}</button>`;
 function header() {
   const w = T.wx, d = w ? describe(w.code) : null;
-  const dealDot = hasNew();
+  const fresh = newCount();
   const showDot = () => {
-    const b = $('[data-act="shop"][data-tab="deals"]'), dot = b && b.querySelector('.dot');
-    if (b && hasNew() && !dot) b.insertAdjacentHTML('beforeend', '<span class="dot"></span>');
+    const b = $('.dealbtn'), n = newCount();
+    if (b) b.outerHTML = dealBtn(n);
   };
   if (!feedState().busy && (!feed() || Date.now() - feed().at > 60 * 60e3)) loadFeed().then(() => { showDot(); judge().then(showDot); });
   return `<div class="hdr">
@@ -95,7 +96,7 @@ function header() {
       <div class="hdr-t"><small>${esc(longDate())}</small><b>${S.settings.name ? 'Hi, ' + esc(S.settings.name) : esc(greeting())}</b></div></div>
     <div class="hdr-r">
       <button class="wx press" data-act="weather">${w ? `${ic(d.icon, 16, 2.2)}<span>${w.now}°</span><span class="city">${esc(w.city || '')}</span>` : T.wxTried ? `${ic('cloud', 16, 2.2)}—` : '<span class="spin" style="width:14px;height:14px;border-width:2px"></span>'}</button>
-      <button class="ibtn press" data-act="shop" data-tab="deals" aria-label="Deals">${ic('bag', 18, 2)}${dealDot ? '<span class="dot"></span>' : ''}</button>
+      ${dealBtn(fresh)}
     </div>
   </div>`;
 }

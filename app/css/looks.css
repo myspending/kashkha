@@ -174,6 +174,9 @@ html[data-look="editorial"] .pill, html[data-look="editorial"] .tag { border-rad
 html[data-look="editorial"] .sw.on { background: var(--accent); }
 html[data-look="editorial"] .insight b em, html[data-look="editorial"] .lk small .s { color: var(--accent); }
 html[data-look="editorial"] .ai-logo { border-radius: 4px; }
+html[data-look="editorial"] .dealbtn { border-radius: 4px; text-transform: uppercase; letter-spacing: .07em; font-size: 12px; box-shadow: none; }
+html[data-look="glass"] .dealbtn { box-shadow: inset 0 1px 0 rgba(255,255,255,.35), 0 6px 16px rgba(10,108,255,.3); }
+html[data-look="noir"][data-theme="dark"] .dealbtn { background: var(--gold); color: #0B0B0B; }
 
 /* ======================= the picker in Profile ======================= */
 .looks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }

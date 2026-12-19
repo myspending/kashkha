@@ -99,6 +99,8 @@ def github_api(route, req):
     if req.method == 'OPTIONS': route.fulfill(status=204, headers=h); return
     GH_CALLS.append((req.method, req.url.split('api.github.com')[1], req.headers.get('authorization', '')))
     if req.method == 'POST' and req.url.endswith('/dispatches'): route.fulfill(status=204, headers=h); return
+    if req.url.endswith('/user'): route.fulfill(status=200, headers=h, body=json.dumps({'login': 'myspending'})); return
+    if req.url.endswith('/actions/workflows/deals.yml'): route.fulfill(status=200, headers=h, body=json.dumps({'name': 'Deals', 'state': 'active'})); return
     if '/runs' in req.url:
         t = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
         route.fulfill(status=200, headers=h, body=json.dumps({'workflow_runs': [{'created_at': t, 'status': 'completed', 'conclusion': 'success'}]})); return

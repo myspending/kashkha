@@ -102,7 +102,7 @@ export function render(args = {}) {
     <div class="field"><span>Countries</span><div class="chips" style="margin:0;padding:0;flex-wrap:wrap">${COUNTRIES.map(c => `<button class="chip sm ${st.deals.countries.includes(c) ? 'on' : ''}" data-act="country" data-v="${esc(c)}">${esc(c)}</button>`).join('')}</div></div>
     <p class="help">Deals show in this order: ${esc([...st.deals.countries, 'then other countries'].join(', '))}. To move a country to the end, tap it off and on again.</p>
   </div>
-  <div class="group" style="margin-top:10px"><button class="row press" data-act="ghKey"><span class="ri">${ic('key', 17, 2)}</span><span class="rt"><b>GitHub key for Check now</b><small>${st.ghKey ? 'Saved on this iPhone' : 'Not set: needed only to check deals before the daily check'}</small></span>${st.ghKey ? '<span class="pill ok">Saved</span>' : ''}${ic('chev', 18, 2, 'chev')}</button></div>`, 'deals')}
+  <div class="group" style="margin-top:10px"><button class="row press" data-act="ghKey"><span class="ri">${ic('key', 17, 2)}</span><span class="rt"><b>GitHub key for Check now</b><small>${st.ghKey ? (st.ghKeyOk ? 'Saved on this iPhone · works' : 'Saved on this iPhone · not tested yet') : 'Not set: needed only to check deals before the daily check'}</small></span>${st.ghKey ? (st.ghKeyOk ? '<span class="pill ok">Works</span>' : '<span class="pill">Saved</span>') : ''}${ic('chev', 18, 2, 'chev')}</button></div>`, 'deals')}
 
   ${section('Try-on photo', `<div class="group"><div class="row"><span class="ri" id="tryThumb" style="overflow:hidden;padding:0">${ic('person', 18, 2)}</span><span class="rt"><b>${st.tryon.photo ? 'Your photo is set' : 'No photo yet'}</b><small>A full-length photo for “On me”</small></span>
     <button class="btn xs sec" data-act="profTryPhoto">${st.tryon.photo ? 'Change' : 'Add'}</button>${st.tryon.photo ? `<button class="btn xs sec" data-act="profTryRemove" style="margin-left:6px">Remove</button>` : ''}</div></div>`)}
@@ -184,7 +184,7 @@ ACT.brand = el => { const d = S.settings.deals; d.brands = toggle(d.brands, el.d
 ACT.ghKey = async () => {
   const { keySheet } = await import('./shop.js');
   if (!S.settings.ghKey) { keySheet('save'); return; }
-  if (await confirmSheet('Remove the GitHub key?', 'Check now will ask for a key again. The daily check keeps working.', 'Remove', true)) { S.settings.ghKey = ''; saveSettings(true); app.render({ same: true }); }
+  if (await confirmSheet('Remove the GitHub key?', 'Check now will ask for a key again. The daily check keeps working.', 'Remove', true)) { S.settings.ghKey = ''; S.settings.ghKeyOk = 0; saveSettings(true); app.render({ same: true }); }
 };
 ACT.country = el => { const d = S.settings.deals; d.countries = toggle(d.countries, el.dataset.v); saveSettings(); app.render({ same: true }); };
 ACT.profTryPhoto = async () => {

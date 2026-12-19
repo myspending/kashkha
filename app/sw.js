@@ -1,7 +1,7 @@
 /* Kashkha · works offline. Made by tools/release.py: don't edit the list by hand. */
-const VERSION = '1.0.7';
+const VERSION = '1.0.8';
 const RELEASED = '2026-12-19';
-const NOTES = 'Pick a look in Profile: Bento, Liquid Glass, Noir or Editorial|Deals ranked by your countries, with brand and country filters|Check now button. The news is checked once a day';
+const NOTES = 'Deals filter: a button with tick boxes for any countries and brands|A bigger Deals button on Today, with the number of new deals|Saving your GitHub key now checks that it works';
 const CACHE = 'kashkha-' + VERSION;
 const FILES = [
   "./",
