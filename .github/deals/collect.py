@@ -76,7 +76,7 @@ SOURCES = {'Egypt': ['اليوم السابع', 'مصراوي', 'الأهرام'
                      'الدستور', 'فيتو', 'مصر تايمز', 'أهل مصر', 'الفجر', 'Ahram Online', 'Egypt Independent', 'Daily News Egypt', 'Egyptian Streets'],
            'UAE': ['البيان', 'الخليج', 'الإمارات اليوم', 'الاتحاد', 'Gulf News', 'Khaleej Times', 'The National', "What's On", 'Time Out Dubai', 'Lovin Dubai', 'Emirates 24|7'],
            'Saudi Arabia': ['عكاظ', 'الرياض', 'سبق', 'المدينة', 'اليوم', 'الوطن السعودية', 'Arab News', 'Saudi Gazette'],
-           'Bahrain': ['أخبار الخليج', 'الأيام', 'البلاد', 'GDN Online', 'Daily Tribune', 'News of Bahrain'],
+           'Bahrain': ['أخبار الخليج', 'الأيام', 'البلاد', 'Alayam.com', 'albiladpress', 'Akhbar Al Khaleej', 'GDN Online', 'Daily Tribune', 'News of Bahrain'],
            'Kuwait': ['القبس', 'الأنباء', 'الراي', 'Arab Times', 'Kuwait Times'], 'Qatar': ['الراية', 'الشرق', 'الوطن القطرية', 'The Peninsula', 'Gulf Times'],
            'Iraq': ['السومرية', 'شفق نيوز', 'المدى', 'بغداد اليوم', 'Rudaw', 'Kurdistan24', 'Shafaq News'], 'Jordan': ['الغد', 'الرأي', 'عمون', 'Jordan Times']}
 EDITION_HOME = {'EG:ar': 'Egypt', 'SA:ar': 'Saudi Arabia'}
@@ -88,7 +88,10 @@ SALE_EN = re.compile(r"\b(sale|sales|discounts?|discounted|offers?|deals?|cleara
 SALE_AR = ['تخفيض', 'خصم', 'خصوم', 'عروض', 'اوكازيون', 'الجمعه البيضاء', 'الجمعه السوداء', 'بلاك فرايداي', 'وايت فرايداي',
            'مهرجان التسوق', 'مهرجان دبي للتسوق', 'تنزيلات', 'كوبون', 'كود خصم', '%']
 STORE_EN = re.compile(r"\b(fashion|clothes|clothing|apparel|wear|shoes|sneakers|mall|malls|stores?|shops?|retail(ers)?|brands?|outlets?|shopping)\b", re.I)
-STORE_AR = ['ملابس', 'ازياء', 'مول', 'محلات', 'ماركات', 'براندات', 'احذيه', 'متاجر', 'تسوق']
+STORE_AR = ['ملابس', 'ازياء', 'مول', 'محلات', 'ماركات', 'براندات', 'احذيه', 'متاجر', 'تسوق', 'علامه تجاريه', 'علامات تجاريه', 'العلامات التجاريه',
+            'مراكز التسوق', 'المراكز التجاريه', 'الموضه', 'فاشون']
+# Arabic words that on their own mean shop sales (the app's Gemini check drops the few that aren't)
+STRONG_AR = ['تخفيضات', 'خصومات', 'اوكازيون', 'الجمعه البيضاء', 'الجمعه السوداء', 'بلاك فرايداي', 'وايت فرايداي', 'مهرجان التسوق', 'مهرجان دبي للتسوق', 'تنزيلات']
 
 NOT_DEAL = re.compile(r"\b(earnings|revenue|profit|profits|shares|stock|quarter|quarterly|fiscal|hiring|layoffs?|results|ceo|lawsuit|investors?)\b", re.I)
 NOT_DEAL_AR = ['ارباح', 'ايرادات', 'سهم', 'اسهم', 'البورصه', 'الربع']
@@ -118,6 +121,11 @@ def brands_in(text):
 def is_sale(text):
     t = norm(text)
     return bool(SALE_EN.search(text.translate(AR_DIGITS))) or any(w in t for w in (norm(x).strip() for x in SALE_AR))
+
+
+def strong_ar(text):
+    t = norm(text)
+    return any(norm(w).strip() in t for w in STRONG_AR)
 
 
 def is_store(text):
@@ -245,7 +253,7 @@ def collect(now, stats):
         time.sleep(2)
     # keep headlines about a sale, at one of the brands or at clothing shops and malls, that aren't company news;
     # an English headline must also name a place in the Arab world (English results are mostly US and UK news)
-    return [x for x in found if is_sale(x['t']) and (x['b'] or is_store(x['t'])) and not not_deal(x['t'])
+    return [x for x in found if is_sale(x['t']) and (x['b'] or is_store(x['t']) or (x['ar'] and strong_ar(x['t']))) and not not_deal(x['t'])
             and (x['ar'] or PLACE_EN.search(x['t']) or x['c'] in ('Egypt', 'UAE', 'Saudi Arabia', 'Bahrain', 'Kuwait', 'Qatar', 'Iraq', 'Jordan') and x['s'] and source_country(x['s']))]
 
 
