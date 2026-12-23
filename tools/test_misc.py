@@ -18,7 +18,7 @@ with sync_playwright() as p:
     fc.value.set_files(T + 'single.jpg'); page.wait_for_timeout(2500)
     shot(page, '90-noai-review')
     ok('no-AI review shows a guessed type note', page.locator('.sheet.in').last.inner_text().find('Kashkha guessed') >= 0)
-    tap(page, '.sheet.in [data-act="rvBg"]', 700); ok('background toggle shows original', page.locator('.sheet.in .bgr').last.inner_text() == 'Remove background')
+    tap(page, '.sheet.in [data-act="rvBg"]', 700); ok('background toggle shows original', page.locator('.sheet.in .bgr').last.inner_text() == 'Cut out')
     tap(page, '.sheet.in [data-act="rvBg"]', 700)
     tap(page, '.sheet.in [data-act="rvEdit"]', 600)
     tap(page, '.sheet.in [data-act="edSub"][data-v="knit"]', 300)

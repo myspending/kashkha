@@ -38,8 +38,12 @@ def judge_answer(text):
                           'country': l.get('c') or 'Egypt', 'title': t[:60], 'discount': '', 'ends': ''})
     return {'deals': deals}
 
+PHOTO_ANSWERS, PAIR_ANSWERS = [], []      # tests: what the fake AI sees in the next photo / the next two photos, in order
 def answer_for(text, has_image, search):
     if 'catalogue clothes' in text or 'every separate clothing item' in text or 'the main clothing item' in text:
+        if 'back_box_2d' in text:
+            return PAIR_ANSWERS.pop(0) if PAIR_ANSWERS else {'items': [{'photo': 1, 'box_2d': [60, 60, 940, 940], 'back_box_2d': [60, 60, 940, 940], 'name': 'Olive overshirt', 'type': 'outer', 'sub': 'overshirt', 'color': 'olive', 'pattern': 'solid', 'formality': 3, 'warmth': 3, 'side': 'front'}]}
+        if PHOTO_ANSWERS: return PHOTO_ANSWERS.pop(0)
         if 'the main clothing item' in text:
             return {'items': [{'box_2d': [80, 120, 920, 880], 'name': 'Rust knit', 'type': 'top', 'sub': 'knit', 'color': 'orange', 'pattern': 'textured', 'formality': 3, 'warmth': 4}]}
         return {'items': [

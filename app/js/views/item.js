@@ -1,7 +1,8 @@
 /* Kashkha · one piece: details, laundry, edit, delete */
-import { $, esc, ic, ACT, toast, openSheet, sheetHead, topSheet, confirmSheet, shortDate, wornText, plural } from '../util.js';
-import { S, itemById, saveItem, deleteItem, putBlob, delBlob, blobURL } from '../store.js';
-import { autoCutout, fit, toBlob } from '../images.js';
+import { $, $$, esc, ic, ACT, toast, openSheet, sheetHead, topSheet, confirmSheet, shortDate, wornText, plural, sleep } from '../util.js';
+import { S, itemById, saveItem, deleteItem, putBlob, delBlob, blobURL, imgOf } from '../store.js';
+import { loadImage, toCanvas } from '../images.js';
+import { makeBack, sideBlob } from '../sides.js';
 import { TYPES, TYPE, PATTERNS, FORMALITY, WARMTH, looksWith, guessFor } from '../engine.js';
 import { COLORS, colorOf } from '../palette.js';
 import { tintOf, isCut, img, subName } from '../ui.js';
@@ -11,7 +12,7 @@ function body(it) {
   const c = colorOf(it.color);
   const cpw = it.price && it.wearCount ? Math.round(it.price / it.wearCount) : null;
   return `${sheetHead(it.name, `${subName(it)} · ${c.name}`)}
-  <div class="hero ${isCut(it) ? '' : 'photo'}" style="--tint:${tintOf(it)}">${img(it)}</div>
+  <div class="hero ${isCut(it) ? '' : 'photo'} ${it.back ? 'two' : ''}" style="--tint:${tintOf(it)}">${img(it)}${it.back ? `<div class="fb"><button class="on" data-act="itSide" data-v="front">Front</button><button data-act="itSide" data-v="back">Back</button></div>` : ''}</div>
   <div class="tags">
     <span class="tag"><i style="background:${c.hex}"></i>${esc(c.name)}</span>
     <span class="tag">${esc(TYPE[it.type] ? TYPE[it.type].one : it.type)}${it.sub ? ' · ' + esc(it.sub) : ''}</span>
@@ -48,6 +49,18 @@ export function openItem(id) {
   }, 60);
 }
 ACT.openItem = el => openItem(el.dataset.id);
+/* the big picture: turn it to the back photo and round again */
+ACT.itSide = async el => {
+  const s = topSheet(), it = s && itemById(s.itemId), hero = s && $('.hero', s.el), im = hero && $('img', hero);
+  if (!im || el.classList.contains('on')) return;
+  const back = el.dataset.v === 'back', src = back ? await blobURL(it.back) : imgOf(it);
+  $$('.fb button', hero).forEach(b => b.classList.toggle('on', b === el));
+  im.classList.add('edge');
+  await sleep(150);
+  im.src = src; im.alt = `${back ? 'Back of ' : ''}${it.name}`;
+  hero.classList.toggle('photo', back ? !it.backCut : !isCut(it));
+  im.classList.remove('edge');
+};
 ACT.laundry = async el => {
   const it = itemById(el.dataset.id);
   it.laundry = !it.laundry;
@@ -79,14 +92,17 @@ function reopen(it) {
 }
 async function saveBack(it, canvas) {
   toast('Cutting out the back…');
-  const r = autoCutout(fit(canvas, 1400));
-  const blob = await toBlob(r.ok ? r.canvas : canvas, r.ok ? 'image/png' : 'image/jpeg', .9);
+  await sleep(40);
+  // the front shows which way up it goes
+  let front = null;
+  if (isCut(it)) { try { front = { canvas: toCanvas(await loadImage(imgOf(it)), 600), cut: true }; } catch (e) { front = null; } }
+  const d = makeBack(canvas, front);
   const old = it.back;
-  it.back = await putBlob(blob); it.backCut = !!r.ok;
+  it.back = await putBlob(await sideBlob(d, 900)); it.backCut = !!d.cut;
   await saveItem(it);
   if (old) await delBlob(old);
   reopen(it);
-  toast(r.ok ? 'Back photo added' : 'Back photo added. No clean cut-out, so its background may show');
+  toast(d.cut ? 'Back photo added' : 'Back photo added. No clean cut-out, so its background may show');
 }
 async function newBack(it) {
   const { camera } = await import('./add.js');

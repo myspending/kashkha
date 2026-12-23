@@ -307,27 +307,49 @@ const STYLE = () => {
   if (s.notes) bits.push('Notes: ' + s.notes.slice(0, 300));
   return bits.join('. ');
 };
-export async function tagPhoto(b64, many = true) {
-  const r = await ask({
-    system: 'You catalogue clothes from photos for a personal wardrobe app. Be precise about colours and garment types.',
-    json: true, temperature: .2,
-    messages: [{
-      role: 'user', images: [{ b64 }],
-      text: `List ${many ? 'every separate clothing item, pair of shoes or accessory (at most 4)' : 'the main clothing item'} in this photo. If someone is wearing them, list what they wear.
-For each item give:
-- box_2d: [ymin, xmin, ymax, xmax] around the item, each 0-1000
-- name: short, like "Olive overshirt" or "White sneakers"
+const CATALOGUE = 'You catalogue clothes from photos for a personal wardrobe app. Be precise about colours and garment types.';
+const TAGS = `- name: short, like "Olive overshirt" or "White sneakers"
 - type: one of top|outer|bottom|shoes|accessory (outer = worn over a top: jacket, overshirt, blazer, coat, cardigan)
 - sub: one of (${SUBS})
 - color: main colour, one of ${COLOR_KEYS}
 - pattern: one of ${PATTERNS.join('|')}
 - formality: 1 sporty, 2 casual, 3 smart casual, 4 smart, 5 formal
 - warmth: 0 (none) to 5 (very warm)
+- side: front or back, the side of the item that faces the camera (the front of a top has the lower neckline, buttons or zip; the front of trousers has the fly)`;
+export async function tagPhoto(b64, many = true) {
+  const r = await ask({
+    system: CATALOGUE, json: true, temperature: .2,
+    messages: [{
+      role: 'user', images: [{ b64 }],
+      text: `List ${many ? 'every separate clothing item, pair of shoes or accessory (at most 4)' : 'the main clothing item'} in this photo. If someone is wearing them, list what they wear.
+For each item give:
+- box_2d: [ymin, xmin, ymax, xmax] around the item, each 0-1000
+${TAGS}
 Answer as JSON: {"items":[{...}]}. If there are no clothes, answer {"items":[]}.`,
     }],
   });
   const items = Array.isArray(r.data) ? r.data : (r.data && r.data.items) || [];
   return { items: items.slice(0, 4), by: r.by };
+}
+/* two photos in one request. sides = true: photo 1 is the fronts and photo 2 the same pieces turned over;
+ * otherwise they only look alike, and the AI says whether they are the front and back of one piece, and which is which */
+export async function tagPair(b1, b2, sides) {
+  const r = await ask({
+    system: CATALOGUE, json: true, temperature: .2,
+    messages: [{
+      role: 'user', images: [{ b64: b1 }, { b64: b2 }],
+      text: `${sides ? 'Photo 1 shows up to 4 clothing items from the front. Photo 2 shows the same items turned over to show their backs, usually in the same places.' : 'Here are photo 1 and photo 2. They may show the front and the back of the same clothing item, or two different items that look alike.'}
+List every separate clothing item, pair of shoes or accessory (at most 4 per photo). If an item is in both photos, once from the front and once from the back, list it only ONCE.
+For each item give:
+- photo: 1 or 2, the photo that shows its FRONT (or the only photo it is in)
+- box_2d: [ymin, xmin, ymax, xmax] around the item in that photo, each 0-1000
+- back_box_2d: [ymin, xmin, ymax, xmax] around the very same item in the other photo, or null if it isn't there. It must be the same piece: same colour, fabric, cut and seams. Two pieces that only look alike are two items, each with back_box_2d null.
+${TAGS}
+Answer as JSON: {"items":[{...}]}. If there are no clothes, answer {"items":[]}.`,
+    }],
+  });
+  const items = Array.isArray(r.data) ? r.data : (r.data && r.data.items) || [];
+  return { items: items.slice(0, 8), by: r.by };
 }
 const short = it => `${it.name} (${it.type}${it.sub ? ', ' + it.sub : ''}, ${it.color}, formality ${it.formality})`;
 export async function pickLooks(cands, ctx) {
