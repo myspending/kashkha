@@ -1,7 +1,7 @@
 /* Kashkha · works offline. Made by tools/release.py: don't edit the list by hand. */
-const VERSION = '1.0.11';
-const RELEASED = '2026-12-19';
-const NOTES = 'Voice messages: tap the mic in the Stylist chat and speak (Arabic or English)|Kash hears you with your free Gemini: one request, like a typed message';
+const VERSION = '1.0.12';
+const RELEASED = '2026-12-23';
+const NOTES = 'Front and back: the camera takes the front, then asks you to turn the piece over for the back (or tap Front only)|Choose from Photos: pick fronts and backs together, Kashkha pairs them for you|Cleaner cut-outs, and the 360° try-on shows your real backs';
 const CACHE = 'kashkha-' + VERSION;
 const FILES = [
   "./",
@@ -45,6 +45,7 @@ const FILES = [
   "js/images.js",
   "js/palette.js",
   "js/samples.js",
+  "js/sides.js",
   "js/store.js",
   "js/tryon3d.js",
   "js/ui.js",

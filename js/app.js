@@ -11,7 +11,7 @@ import './views/item.js';
 import './views/look.js';
 import './views/add.js';
 
-export const VERSION = '1.0.11';
+export const VERSION = '1.0.12';
 const VIEWS = { today, closet, looks, stylist, profile, shop };
 const TABS = [['today', 'Today', 'today'], ['closet', 'Closet', 'closet'], ['add', '', 'plus'], ['looks', 'Looks', 'looks'], ['stylist', 'Stylist', 'stylist']];
 const ui = { tab: 'today', sub: null, args: {}, scroll: {} };

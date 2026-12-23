@@ -74,6 +74,16 @@ export function cropBox(c, box, pad = .05) {
   return o;
 }
 
+/* turn a picture by quarter turns, clockwise */
+export function quarter(c, q) {
+  q = ((q % 4) + 4) % 4;
+  if (!q) return c;
+  const o = q % 2 ? canvasOf(c.height, c.width) : canvasOf(c.width, c.height), x = ctx2d(o);
+  x.translate(o.width / 2, o.height / 2); x.rotate(q * Math.PI / 2);
+  x.drawImage(c, -c.width / 2, -c.height / 2);
+  return o;
+}
+
 /* ---------- free background removal ----------
  * Works on this phone, offline, no AI needed. Best on a plain background (a bed sheet, the floor, a wall):
  * the colour of the edges is taken as background, and everything joined to the edges with that colour is removed. */
@@ -102,13 +112,47 @@ export function autoCutout(src) {
   spread /= border.length;
   const T = Math.max(9, Math.min(26, spread * 2.6 + 6));
   // fill from the edges
-  const bg = new Uint8Array(N), q = new Int32Array(N);
+  const q = new Int32Array(N);
   let qh = 0, qt = 0;
-  for (const i of border) if (D[i] < T * 1.15 && !bg[i]) { bg[i] = 1; q[qt++] = i; }
-  while (qh < qt) {
-    const i = q[qh++], x = i % w, y = (i / w) | 0;
-    const nb = [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, y > 0 ? i - w : -1, y < h - 1 ? i + w : -1];
-    for (const j of nb) if (j >= 0 && !bg[j] && D[j] < T) { bg[j] = 1; q[qt++] = j; }
+  const fill = T => {
+    const bg = new Uint8Array(N);
+    qh = qt = 0;
+    for (const i of border) if (D[i] < T * 1.15 && !bg[i]) { bg[i] = 1; q[qt++] = i; }
+    while (qh < qt) {
+      const i = q[qh++], x = i % w, y = (i / w) | 0;
+      const nb = [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, y > 0 ? i - w : -1, y < h - 1 ? i + w : -1];
+      for (const j of nb) if (j >= 0 && !bg[j] && D[j] < T) { bg[j] = 1; q[qt++] = j; }
+    }
+    // a ragged outline means the fill has eaten into cloth of nearly the same colour
+    let rim = 0;
+    for (let i = 0; i < N - w; i++) { if (bg[i] !== bg[i + w]) rim++; if (i % w < w - 1 && bg[i] !== bg[i + 1]) rim++; }
+    return { bg, rough: rim / Math.sqrt(Math.max(1, N - qt)) };
+  };
+  let best = fill(T);
+  if (best.rough > 8.5) for (const k of [.8, .64]) { const f = fill(T * k); if (f.rough < best.rough * .9) best = f; }
+  const bg = best.bg;
+  // the shadow around the piece is background too: the same colour, only darker, close to the edge, and unlike the cloth itself
+  const reach = 9, step = new Uint8Array(N);
+  let edge = [];
+  for (let i = 0; i < N; i++) if (bg[i]) edge.push(i);
+  const sides4 = i => { const x = i % w; return [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i >= w ? i - w : -1, i < N - w ? i + w : -1]; };
+  for (let d = 1, last = edge; d <= reach; d++) { const next = []; for (const i of last) for (const j of sides4(i)) if (j >= 0 && !bg[j] && !step[j]) { step[j] = d; next.push(j); } last = next; }
+  const deep = [];
+  for (let i = 0; i < N; i += 3) if (!bg[i] && !step[i]) deep.push([Lb[i], Ab[i], Bb[i]]);
+  if (cl.length && deep.length > 60) {
+    const cloth = kmeans(deep, 3).filter(c => c.n > deep.length * .1);
+    // in narrow corners, like under an arm, a pixel that is mostly background is background
+    const mostly = i => cloth.some(k => cl.some(c => {
+      const dl = (k.c[0] - c.c[0]) * .8, da = k.c[1] - c.c[1], db = k.c[2] - c.c[2], L2 = dl * dl + da * da + db * db;
+      if (L2 < 700) return false;
+      const pl = (Lb[i] - c.c[0]) * .8, pa = Ab[i] - c.c[1], pb = Bb[i] - c.c[2], a = (pl * dl + pa * da + pb * db) / L2;
+      return a < .42 && Math.hypot(pl - a * dl, pa - a * da, pb - a * db) < 6;
+    }));
+    const shade = i => {
+      if (Math.min(...cloth.map(c => Math.hypot((Lb[i] - c.c[0]) * .8, Ab[i] - c.c[1], Bb[i] - c.c[2]))) < 11) return false;
+      return cl.some(c => { const k = Lb[i] / Math.max(1, c.c[0]); return k > .58 && k < 1.02 && Math.abs(Ab[i] - c.c[1] * k) < 5 && Math.abs(Bb[i] - c.c[2] * k) < 6; });
+    };
+    for (let d = 0; d < reach && edge.length; d++) { const next = []; for (const i of edge) for (const j of sides4(i)) if (j >= 0 && !bg[j] && (shade(j) || (d < 5 && mostly(j)))) { bg[j] = 1; next.push(j); } edge = next; }
   }
   // keep the main piece (and pieces nearly as big), drop crumbs
   const lab2 = new Int32Array(N).fill(-1), sizes = [];
@@ -133,21 +177,73 @@ export function autoCutout(src) {
   }
   const cover = area / N, touch = edgeTouch / edgeN;
   const ok = cl.length > 0 && cover > .07 && cover < .9 && touch < .35 && spread < 9 && big > area * .7;
-  // soft mask at full size
+  if (!ok) return { canvas: src, ok, cover, touch, spread, rough: best.rough };
   const al = new Float32Array(N);
   for (let i = 0; i < N; i++) al[i] = er[i] ? 255 : fg[i] ? 120 : 0;
-  const soft = bl(al);
-  const m = canvasOf(w, h), mx = ctx2d(m), md = mx.createImageData(w, h);
-  for (let i = 0; i < N; i++) { md.data[i * 4 + 3] = Math.round(soft[i]); }
-  mx.putImageData(md, 0, 0);
-  const out = canvasOf(W, H), ox = ctx2d(out);
-  ox.drawImage(src, 0, 0);
-  ox.globalCompositeOperation = 'destination-in';
-  ox.imageSmoothingEnabled = true; ox.imageSmoothingQuality = 'high';
-  ox.drawImage(m, 0, 0, W, H);
-  return { canvas: ok ? trimAlpha(out) : src, ok, cover, touch, spread };
+  return { canvas: trimAlpha(matte(src, fg, bl(al), w, h, px)), ok, cover, touch, spread, rough: best.rough };
 }
-function lab(r, g, b) {
+/* The edge of the cut-out at full size. In a thin band around it, each pixel is a mix of cloth and background: how much is cloth comes
+ * from the colours just inside and just outside, and the pixel gets the cloth's own colour, so no pale rim of the bed is left. */
+function matte(src, fg, soft, w, h, px) {
+  const N = w * h, D = 3, depth = new Uint8Array(N);                // how far inside (cloth) or outside (background): 1, 2, 3 = deep
+  const near = (i, f) => { const x = i % w, y = (i / w) | 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const a = x + dx, b = y + dy; if ((dx || dy) && a >= 0 && b >= 0 && a < w && b < h) f(b * w + a); } };
+  const ring = [];
+  for (let i = 0; i < N; i++) { const x = i % w; if ((x > 0 && fg[i - 1] !== fg[i]) || (x < w - 1 && fg[i + 1] !== fg[i]) || (i >= w && fg[i - w] !== fg[i]) || (i < N - w && fg[i + w] !== fg[i])) { depth[i] = 1; ring.push(i); } }
+  let last = ring;
+  const layers = [ring];
+  for (let d = 2; d <= D; d++) { const next = []; for (const i of last) near(i, j => { if (!depth[j] && fg[j] === fg[i]) { depth[j] = d; next.push(j); } }); layers.push(next); last = next; }
+  // the cloth's colour carried outwards, and the background's carried inwards
+  const carry = inside => {
+    const c = new Uint8ClampedArray(N * 4), has = new Uint8Array(N);
+    for (let i = 0; i < N; i++) { c[i * 4 + 3] = 255; if ((fg[i] === 1) === inside && (!depth[i] || depth[i] === D)) { has[i] = 1; for (let k = 0; k < 3; k++) c[i * 4 + k] = px[i * 4 + k]; } }
+    const steps = [];
+    for (let d = D - 1; d >= 1; d--) steps.push(layers[d - 1].filter(i => (fg[i] === 1) === inside));
+    for (let d = 1; d <= D; d++) steps.push(layers[d - 1].filter(i => (fg[i] === 1) !== inside));
+    steps.forEach((st, n) => {
+      const got = [];
+      for (const i of st) {
+        let r = 0, g = 0, b = 0, m = 0;
+        near(i, j => { if (has[j]) { r += c[j * 4]; g += c[j * 4 + 1]; b += c[j * 4 + 2]; m++; } });
+        if (m) got.push([i, r / m, g / m, b / m]);
+        else if (n < D - 1) got.push([i, px[i * 4], px[i * 4 + 1], px[i * 4 + 2]]);      // a thin part, like a strap: its own colour
+      }
+      for (const [i, r, g, b] of got) { has[i] = 1; c[i * 4] = r; c[i * 4 + 1] = g; c[i * 4 + 2] = b; }
+    });
+    return c;
+  };
+  const guide = new Uint8ClampedArray(N * 4);                       // red: 0 background, 128 the band, 255 cloth; green: the plain soft mask
+  let x0 = w, y0 = h, x1 = -1, y1 = -1;
+  for (let i = 0; i < N; i++) {
+    guide[i * 4] = depth[i] && depth[i] < D ? 128 : fg[i] ? 255 : 0; guide[i * 4 + 1] = soft[i]; guide[i * 4 + 3] = 255;
+    if (fg[i]) { const x = i % w, y = (i / w) | 0; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  }
+  x0 = Math.max(0, x0 - 5); y0 = Math.max(0, y0 - 5); x1 = Math.min(w, x1 + 6); y1 = Math.min(h, y1 + 6);
+  const kx = src.width / w, ky = src.height / h, X = Math.round(x0 * kx), Y = Math.round(y0 * ky), W = Math.max(1, Math.round(x1 * kx) - X), H = Math.max(1, Math.round(y1 * ky) - Y);
+  const small = canvasOf(w, h), sx = ctx2d(small), big = canvasOf(W, H), bx = ctx2d(big);
+  bx.imageSmoothingEnabled = true; bx.imageSmoothingQuality = 'medium';
+  const up = data => { sx.putImageData(new ImageData(data, w, h), 0, 0); bx.drawImage(small, X / kx, Y / ky, W / kx, H / ky, 0, 0, W, H); return bx.getImageData(0, 0, W, H).data; };
+  const F = up(carry(true)), B = up(carry(false)), G = up(guide);
+  const out = canvasOf(W, H), ox = ctx2d(out);
+  ox.drawImage(src, -X, -Y);
+  const im = ox.getImageData(0, 0, W, H), C = im.data, S = (a, b, v) => { const t = v <= a ? 0 : v >= b ? 1 : (v - a) / (b - a); return t * t * (3 - 2 * t); };
+  for (let i = 0; i < C.length; i += 4) {
+    const t = G[i] / 255;
+    if (t > .985) continue;
+    if (t < .015) { C[i + 3] = 0; continue; }
+    const dr = F[i] - B[i], dg = F[i + 1] - B[i + 1], db = F[i + 2] - B[i + 2], cr = C[i] - B[i], cg = C[i + 1] - B[i + 1], cb = C[i + 2] - B[i + 2];
+    const L = dr * dr + dg * dg + db * db, a = L > 1 ? Math.max(0, Math.min(1, (cr * dr + cg * dg + cb * db) / L)) : 0;
+    const off = Math.sqrt((cr - a * dr) ** 2 + (cg - a * dg) ** 2 + (cb - a * db) ** 2);
+    const sure = S(18, 48, Math.sqrt(L)) * (1 - S(30, 70, off));      // cloth and background differ, and this pixel is a mix of the two
+    let v = sure * S(.12, .9, a) + (1 - sure) * S(.2, .9, G[i + 1] / 255);
+    v = v * S(0, .4, t); v += (1 - v) * S(.6, 1, t);
+    const own = 1 - sure * (1 - S(.8, .98, v));
+    C[i] = C[i] * own + F[i] * (1 - own); C[i + 1] = C[i + 1] * own + F[i + 1] * (1 - own); C[i + 2] = C[i + 2] * own + F[i + 2] * (1 - own);
+    C[i + 3] = Math.round(v * 255);
+  }
+  ox.putImageData(im, 0, 0);
+  return out;
+}
+export function lab(r, g, b) {
   const f = v => { v /= 255; return v > .04045 ? ((v + .055) / 1.055) ** 2.4 : v / 12.92; };
   const R = f(r), G = f(g), B = f(b);
   let x = (R * .4124 + G * .3576 + B * .1805) / .95047, y = R * .2126 + G * .7152 + B * .0722, z = (R * .0193 + G * .1192 + B * .9505) / 1.08883;
@@ -155,7 +251,7 @@ function lab(r, g, b) {
   x = t(x); y = t(y); z = t(z);
   return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
 }
-function kmeans(pts, k, iters = 8) {
+export function kmeans(pts, k, iters = 8) {
   if (!pts.length) return [];
   const step = Math.max(1, Math.floor(pts.length / k));
   let cs = Array.from({ length: k }, (_, i) => ({ c: [...pts[Math.min(pts.length - 1, i * step + (step >> 1))]], n: 0 }));

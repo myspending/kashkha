@@ -285,7 +285,7 @@ function trimmed(src) {
   let x0 = c.width, y0 = c.height, x1 = -1, y1 = -1;
   for (let y = 0; y < c.height; y++) for (let X = 0; X < c.width; X++) if (d[(y * c.width + X) * 4 + 3] > 24) { if (X < x0) x0 = X; if (X > x1) x1 = X; if (y < y0) y0 = y; if (y > y1) y1 = y; }
   if (x1 < 0) return c;
-  const o = cv(x1 - x0 + 1, y1 - y0 + 1); o.getContext('2d').drawImage(c, -x0, -y0);
+  const o = cv(x1 - x0 + 1, y1 - y0 + 1); ctx2(o).drawImage(c, -x0, -y0);
   return o;
 }
 const alphaOf = c => { const d = ctx2(c).getImageData(0, 0, c.width, c.height).data, a = new Uint8Array(c.width * c.height); for (let i = 0; i < a.length; i++) a[i] = d[i * 4 + 3] > 110 ? 1 : 0; return a; };
@@ -309,7 +309,7 @@ function measureTop(c) {
 }
 /* an inner top tucked under a jacket: only its collar, and anything longer than the jacket, shows */
 function tuckUnder(inner, outer) {
-  const o = cv(inner.c.width, inner.c.height), x = o.getContext('2d'), k = inner.c.width / inner.box.w, ob = outer.box, ib = inner.box;
+  const o = cv(inner.c.width, inner.c.height), x = ctx2(o), k = inner.c.width / inner.box.w, ob = outer.box, ib = inner.box;
   const ox = (ob.x - ib.x) * k, oy = (ob.y - ib.y) * k, ow = ob.w * k, oh = ob.h * k;
   x.drawImage(outer.c, ox, oy, ow, oh);
   x.fillRect(ox + ow * .3, 0, ow * .4, Math.max(0, oy + oh * .14));        // only its collar, in the middle
@@ -405,10 +405,44 @@ function armPath(x, a) {
   x.bezierCurveTo(6, 52, 9, 45, 9.5, 36); x.bezierCurveTo(11, 24, 11, 10, 8.5, -4); x.closePath();
   x.restore();
 }
-function mannequin(cuffs, color) {
+/* where a top or trousers cover the body, the body stays inside them (clothes laid a bit crooked would let a hip show at the side) */
+function inside(L) {
+  const lo = new Float32Array(FIG.H).fill(0), hi = new Float32Array(FIG.H).fill(FIG.W);
+  for (const k of ['bottom', 'top', 'outer']) {
+    const g = L[k];
+    if (!g || (k === 'top' && L.outer)) continue;
+    const W = Math.round(g.box.w), H = Math.round(g.box.h), s = cv(W, H); ctx2(s).drawImage(g.c, 0, 0, W, H);
+    const a = alphaOf(s), rows = [];
+    for (let y = k === 'bottom' ? 0 : Math.round(H * .4); y < H; y++) {
+      const r = runsAt(a, W, y); if (!r.length) continue;
+      const m = k === 'bottom' ? [r[0][0], r[r.length - 1][1]] : r.find(q => q[0] <= W / 2 && q[1] >= W / 2);
+      if (m) rows.push([y, m[0], m[1]]);
+    }
+    if (rows.length < 8) continue;
+    const wide = rows.map(r => r[2] - r[1]).sort((p, q) => p - q)[rows.length >> 1] * .72;
+    for (const [y, x0, x1] of rows) {
+      const Y = Math.round(g.box.y + y);
+      if (x1 - x0 < wide || Y < 0 || Y >= FIG.H) continue;
+      const a0 = g.box.x + x0 + 1.5, a1 = g.box.x + x1 - 1.5;
+      if (hi[Y] === FIG.W && lo[Y] === 0) { lo[Y] = a0; hi[Y] = a1; } else { lo[Y] = Math.min(lo[Y], a0); hi[Y] = Math.max(hi[Y], a1); }
+    }
+  }
+  return { lo, hi };
+}
+function mannequin(cuffs, color, L) {
   const c = cv(FIG.W * PX, FIG.H * PX), x = c.getContext('2d');
   x.scale(PX, PX); x.fillStyle = color;
-  bodyPath(x); x.fill(); headPath(x); x.fill();
+  x.save();
+  if (L) {
+    const { lo, hi } = inside(L);
+    x.beginPath(); x.moveTo(lo[0], 0);
+    for (let y = 0; y < FIG.H; y++) { x.lineTo(lo[y], y); x.lineTo(lo[y], y + 1); }
+    for (let y = FIG.H - 1; y >= 0; y--) { x.lineTo(hi[y], y + 1); x.lineTo(hi[y], y); }
+    x.closePath(); x.clip();
+  }
+  bodyPath(x); x.fill();
+  x.restore();
+  headPath(x); x.fill();
   x.beginPath(); x.moveTo(C - 12, 68); x.lineTo(C + 12, 68); x.lineTo(C + 13.5, 98); x.lineTo(C - 13.5, 98); x.closePath(); x.fill();
   armPath(x, cuffs.L); x.fill(); armPath(x, cuffs.R); x.fill();
   x.strokeStyle = 'rgba(120,105,90,.22)'; x.lineWidth = .7;
@@ -428,7 +462,7 @@ function collarLayer(piece) {
   x.fillStyle = gr; x.beginPath(); x.ellipse(W / 2, H / 2, 22, 14, 0, 0, Math.PI * 2); x.fill();
   return { tex: o, box: { x: C - W / 2, y: box.y - 19, w: W, h: H } };
 }
-const texAt = (src, box) => { const o = cv(box.w * PX, box.h * PX); o.getContext('2d').drawImage(src, 0, 0, o.width, o.height); return o; };
+const texAt = (src, box) => { const o = cv(box.w * PX, box.h * PX); ctx2(o).drawImage(src, 0, 0, o.width, o.height); return o; };
 /* grown by a hair with the colours carried outward, so an edge never shows a gap when it turns */
 function grown(c, r = 1.6 * PX) {
   const o = cv(c.width, c.height), x = o.getContext('2d');
@@ -436,27 +470,58 @@ function grown(c, r = 1.6 * PX) {
   for (const k of [1, .5]) for (let i = 0; i < 12; i++) { const a = i * Math.PI / 6; x.drawImage(c, Math.cos(a) * r * k, Math.sin(a) * r * k); }
   return o;
 }
-/* the back of a piece when there's no back photo: the same cloth, without the front's buttons, pockets and lines,
-   and closed where the front is open (a V-neck, the gap between lapels) */
-export function guessBack(tex) {
-  const W = tex.width, H = tex.height, k = Math.min(1, 260 / Math.max(W, H)), w = Math.max(8, Math.round(W * k)), h = Math.max(8, Math.round(H * k)), N = w * h;
-  const sm = cv(w, h), sx = ctx2(sm); sx.drawImage(tex, 0, 0, w, h);
-  const d = sx.getImageData(0, 0, w, h).data;
-  const on = new Uint8Array(N); for (let i = 0; i < N; i++) on[i] = d[i * 4 + 3] > 100 ? 1 : 0;
-  // empty pixels you can reach from the left, right or bottom edge are outside; the rest (open only at the top) are holes
-  const out = new Uint8Array(N), q = [];
+/* empty pixels you can reach from the left, right or bottom edge are outside; the rest (open only at the top) are holes */
+function outside(on, w, h) {
+  const out = new Uint8Array(w * h), q = [];
   const seed = i => { if (!on[i] && !out[i]) { out[i] = 1; q.push(i); } };
   for (let y = 0; y < h; y++) { seed(y * w); seed(y * w + w - 1); }
   for (let x = 0; x < w; x++) seed((h - 1) * w + x);
   while (q.length) { const i = q.pop(), x = i % w, y = (i / w) | 0; if (x > 0) seed(i - 1); if (x < w - 1) seed(i + 1); if (y > 0) seed(i - w); if (y < h - 1) seed(i + w); }
-  // the cloth's colour near every pixel: a wide blur of the colours, divided by the blur of the coverage
-  const ch = [new Float32Array(N), new Float32Array(N), new Float32Array(N), new Float32Array(N)];
+  return out;
+}
+/* the outline seen from behind: holes closed, and for a top or a jacket the opening at the neck (or all the way down) closed too */
+function closed(on, w, h, torso) {
+  const c = Uint8Array.from(on);
+  let neck = null;
+  if (torso) {
+    let sum = 0, n = 0;
+    for (let y = Math.round(h * .3); y < h * .6; y++) for (let x = 0; x < w; x++) if (c[y * w + x]) { sum += x; n++; }
+    const cx = Math.round(n ? sum / n : w / 2);
+    for (let y = 0, last = 0; y < h; y++) {
+      if (c[y * w + cx]) { if (last) break; continue; }
+      let a = cx, b = cx;
+      while (a >= 0 && !c[y * w + a]) a--;
+      while (b < w && !c[y * w + b]) b++;
+      if (a < 0 || b >= w || b - a > w * .4 || (last && b - a > last * 1.5 + 4)) { if (last) break; continue; }      // below the hem only the sleeves are left
+      for (let x = a + 1; x < b; x++) c[y * w + x] = 1;
+      if (y < h * .3) neck = neck ? [Math.min(neck[0], a), Math.max(neck[1], b), y] : [a, b, y];
+      last = b - a;
+    }
+  }
+  const out = outside(c, w, h);
+  for (let i = 0; i < c.length; i++) if (!out[i]) c[i] = 1;
+  c.neck = neck;                                  // the opening at the neck: left, right and lowest row
+  return c;
+}
+/* the cloth's colour near every pixel: a blur of the colours, divided by the blur of the coverage; wide = where cloth is further away */
+function clothAround(d, w, h) {
+  const N = w * h, ch = [new Float32Array(N), new Float32Array(N), new Float32Array(N), new Float32Array(N)];
   for (let i = 0; i < N; i++) { const a = d[i * 4 + 3] / 255; ch[3][i] = a; for (let c = 0; c < 3; c++) ch[c][i] = d[i * 4 + c] * a; }
   const r1 = Math.max(2, Math.round(w * .035));
   for (const a of ch) { boxBlur(a, w, h, r1); boxBlur(a, w, h, r1); }
   const wide = ch.map(a => Float32Array.from(a));
   const r2 = Math.max(3, Math.round(w * .07));
   for (const a of wide) { boxBlur(a, w, h, r2); boxBlur(a, w, h, r2); }
+  return { ch, wide };
+}
+/* the back of a piece when there's no back photo: the same cloth, without the front's buttons, pockets and lines,
+   and closed where the front is open (a V-neck, the gap between lapels) */
+export function guessBack(tex, torso) {
+  const W = tex.width, H = tex.height, k = Math.min(1, 260 / Math.max(W, H)), w = Math.max(8, Math.round(W * k)), h = Math.max(8, Math.round(H * k)), N = w * h;
+  const sm = cv(w, h), sx = ctx2(sm); sx.drawImage(tex, 0, 0, w, h);
+  const d = sx.getImageData(0, 0, w, h).data;
+  const on = new Uint8Array(N); for (let i = 0; i < N; i++) on[i] = d[i * 4 + 3] > 100 ? 1 : 0;
+  const full = closed(on, w, h, torso), { ch, wide } = clothAround(d, w, h);
   const blur = cv(w, h), bx = ctx2(blur), bi = bx.createImageData(w, h), mix = new Float32Array(N);
   for (let i = 0; i < N; i++) {
     const src = ch[3][i] > .2 ? ch : wide, a = Math.max(1e-3, src[3][i]);
@@ -468,7 +533,7 @@ export function guessBack(tex) {
   }
   bx.putImageData(bi, 0, 0);
   const mixC = cv(w, h), mx = ctx2(mixC), mi = mx.createImageData(w, h);
-  for (let i = 0; i < N; i++) { const v = mix[i] * 255; mi.data[i * 4] = v; mi.data[i * 4 + 3] = on[i] || !out[i] ? 255 : 0; }
+  for (let i = 0; i < N; i++) { const v = mix[i] * 255; mi.data[i * 4] = v; mi.data[i * 4 + 3] = full[i] ? 255 : 0; }
   mx.putImageData(mi, 0, 0);
   // back to full size: the front where it's plain cloth, the cloth colour over buttons and lines, holes filled
   const up = src => { const o = cv(W, H), x = ctx2(o); x.imageSmoothingQuality = 'high'; x.drawImage(src, 0, 0, W, H); return x.getImageData(0, 0, W, H).data; };
@@ -481,11 +546,77 @@ export function guessBack(tex) {
   const o = cv(W, H); o.getContext('2d').putImageData(F, 0, 0);
   return o;
 }
-/* a real back photo, turned to face the same way as the front and stretched over the same box */
-function fitBack(c, W, H) {
-  const o = cv(W, H), x = o.getContext('2d');
-  x.translate(W, 0); x.scale(-1, 1); x.drawImage(c, 0, 0, W, H);
+/* how far each pixel is from the outline (minus inside, plus outside), up to lim */
+function distances(on, w, h, lim) {
+  const run = v => {
+    const d = new Float32Array(w * h).fill(1e4);
+    for (let i = 0; i < d.length; i++) if (on[i] === v) d[i] = 0;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; if (x) d[i] = Math.min(d[i], d[i - 1] + 1); if (y) { d[i] = Math.min(d[i], d[i - w] + 1); if (x) d[i] = Math.min(d[i], d[i - w - 1] + 1.41); if (x < w - 1) d[i] = Math.min(d[i], d[i - w + 1] + 1.41); } }
+    for (let y = h - 1; y >= 0; y--) for (let x = w - 1; x >= 0; x--) { const i = y * w + x; if (x < w - 1) d[i] = Math.min(d[i], d[i + 1] + 1); if (y < h - 1) { d[i] = Math.min(d[i], d[i + w] + 1); if (x) d[i] = Math.min(d[i], d[i + w - 1] + 1.41); if (x < w - 1) d[i] = Math.min(d[i], d[i + w + 1] + 1.41); } }
+    return d;
+  };
+  const a = run(1), b = run(0), o = new Float32Array(w * h);
+  for (let i = 0; i < o.length; i++) o[i] = Math.max(-lim, Math.min(lim, on[i] ? .5 - b[i] : a[i] - .5));
   return o;
+}
+/* a real back photo on the front's outline. Laid by hand, the two never have quite the same shape: the back is turned to face the
+   same way, bent softly until its outline follows the front's, any gap left is filled with its own cloth, and its light is evened out */
+export function fitBack(c, tex, torso) {
+  const W = tex.width, H = tex.height;
+  const flat = cv(W, H), fx = ctx2(flat);
+  fx.translate(W, 0); fx.scale(-1, 1); fx.imageSmoothingQuality = 'high'; fx.drawImage(c, 0, 0, W, H); fx.setTransform(1, 0, 0, 1, 0, 0);
+  const small = (src, m) => { const k = Math.min(1, m / Math.max(W, H)), w = Math.max(8, Math.round(W * k)), h = Math.max(8, Math.round(H * k)), s = cv(w, h), x = ctx2(s); x.imageSmoothingQuality = 'high'; x.drawImage(src, 0, 0, w, h); return { w, h, d: x.getImageData(0, 0, w, h).data }; };
+  const mask = d => { const on = new Uint8Array(d.length / 4); for (let i = 0; i < on.length; i++) on[i] = d[i * 4 + 3] > 127 ? 1 : 0; return on; };
+  // 1. bend: on a small grid, push the back's outline towards the front's, keeping the push smooth
+  const P = 5, a = small(tex, 104), b = small(flat, 104), w = a.w + 2 * P, h = a.h + 2 * P, N = w * h;
+  const pad = (on, gw, gh) => { const o = new Uint8Array(N); for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) o[(y + P) * w + x + P] = on[y * gw + x]; return o; };
+  const shut = closed(mask(a.d), a.w, a.h, torso), free = shut.neck;
+  const F = distances(pad(shut, a.w, a.h), w, h, 16), B = distances(pad(mask(b.d), b.w, b.h), w, h, 16);
+  const ux = new Float32Array(N), uy = new Float32Array(N), sb = new Float32Array(N);
+  const at = (f, x, y) => { x = x < 0 ? 0 : x > w - 1.001 ? w - 1.001 : x; y = y < 0 ? 0 : y > h - 1.001 ? h - 1.001 : y; const x0 = x | 0, y0 = y | 0, p = x - x0, q = y - y0, i = y0 * w + x0; return (f[i] * (1 - p) + f[i + 1] * p) * (1 - q) + (f[i + w] * (1 - p) + f[i + w + 1] * p) * q; };
+  for (let n = 0; n < 90; n++) {
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; sb[i] = at(B, x + ux[i], y + uy[i]); }
+    for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+      const i = y * w + x, e = F[i] - sb[i];
+      if (e > -.05 && e < .05) continue;
+      if (free && y < P + free[2] + 4 && x > P + free[0] - 3 && x < P + free[1] + 3) continue;      // the collar at the back has its own shape
+      const gx = (sb[i + 1] - sb[i - 1]) / 2, gy = (sb[i + w] - sb[i - w]) / 2, g = gx * gx + gy * gy, s = e / (g + e * e * .25 + .08);
+      const mx = s * gx, my = s * gy, l = Math.hypot(mx, my), z = l > .9 ? .9 / l : 1;
+      ux[i] += mx * z; uy[i] += my * z;
+    }
+    const r = n < 45 ? 2 : 1;
+    boxBlur(ux, w, h, r); boxBlur(uy, w, h, r);
+  }
+  // 2. draw it bent, at full size
+  const S = fx.getImageData(0, 0, W, H).data, out = cv(W, H), ox = ctx2(out), im = ox.createImageData(W, H), O = im.data, kx = a.w / W, ky = a.h / H;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const gx = (x + .5) * kx - .5 + P, gy = (y + .5) * ky - .5 + P;
+    let sx = x + at(ux, gx, gy) / kx, sy = y + at(uy, gx, gy) / ky;
+    sx = sx < 0 ? 0 : sx > W - 1.001 ? W - 1.001 : sx; sy = sy < 0 ? 0 : sy > H - 1.001 ? H - 1.001 : sy;
+    const x0 = sx | 0, y0 = sy | 0, p = sx - x0, q = sy - y0, j = (y0 * W + x0) * 4, o = (y * W + x) * 4;
+    const w0 = (1 - p) * (1 - q) * S[j + 3], w1 = p * (1 - q) * S[j + 7], w2 = (1 - p) * q * S[j + W * 4 + 3], w3 = p * q * S[j + W * 4 + 7], t = w0 + w1 + w2 + w3;
+    if (t > 0) for (let c = 0; c < 3; c++) O[o + c] = (S[j + c] * w0 + S[j + 4 + c] * w1 + S[j + W * 4 + c] * w2 + S[j + W * 4 + 4 + c] * w3) / t;
+    O[o + 3] = t;
+  }
+  ox.putImageData(im, 0, 0);
+  // 3. gaps: the back's own cloth, carried outwards; 4. the same light as the front (two photos are never lit quite the same)
+  const s = small(out, 260), f = small(tex, 260), n = s.w * s.h, { ch, wide } = clothAround(s.d, s.w, s.h);
+  const fill = cv(s.w, s.h), lx = ctx2(fill), li = lx.createImageData(s.w, s.h), fo = mask(f.d), full = closed(fo, s.w, s.h, torso);
+  for (let i = 0; i < n; i++) { const src = ch[3][i] > .2 ? ch : wide, t = Math.max(1e-3, src[3][i]); for (let c = 0; c < 3; c++) li.data[i * 4 + c] = src[c][i] / t; li.data[i * 4 + 3] = full[i] && !fo[i] ? 255 : 128; }
+  lx.putImageData(li, 0, 0);
+  const mid = (d, c) => { const v = []; for (let i = 0; i < n; i += 3) if (d[i * 4 + 3] > 240) v.push(d[i * 4 + c]); v.sort((x, y) => x - y); return v.length ? v[v.length >> 1] : 128; };
+  const mf = [0, 1, 2].map(c => mid(f.d, c)), mb = [0, 1, 2].map(c => mid(s.d, c)), apart = Math.hypot(...mf.map((v, c) => v - mb[c]));
+  const gain = mf.map((v, c) => apart < 62 ? Math.max(.8, Math.min(1.25, (v + 6) / (mb[c] + 6))) : 1);
+  const up = cv(W, H), px = ctx2(up); px.imageSmoothingQuality = 'high'; px.drawImage(fill, 0, 0, W, H);
+  const U = px.getImageData(0, 0, W, H).data, T = ctx2(tex).getImageData(0, 0, W, H).data;
+  const nk = full.neck ? [full.neck[0] * W / s.w - 2, full.neck[1] * W / s.w + 2, full.neck[2] * H / s.h + 4] : null;
+  for (let i = 0; i < O.length; i += 4) {
+    const own = O[i + 3], t = Math.max(0, Math.min(1, (own - 90) / 150)), X = (i >> 2) % W, Y = (i >> 2) / W | 0;
+    for (let c = 0; c < 3; c++) O[i + c] = (O[i + c] * t + U[i + c] * (1 - t)) * gain[c];
+    O[i + 3] = Math.max(T[i + 3], U[i + 3] > 200 ? 255 : 0, nk && Y < nk[2] && X > nk[0] && X < nk[1] ? own : 0);
+  }
+  ox.putImageData(im, 0, 0);
+  return out;
 }
 
 /* ======================= a look → layers → meshes ======================= */
@@ -503,7 +634,7 @@ async function pictureOf(src, cut) {
 }
 /* pieces: { top, outer, bottom, shoes, acc } of { src, cut, sub, back, backCut } */
 export async function buildScene(pieces, o = {}) {
-  const mode = o.body === false ? 'ghost' : 'mannequin', P = {}, info = { guessed: [], flat: [] };
+  const mode = o.body === false ? 'ghost' : 'mannequin', P = {}, info = { guessed: [], flat: [], flatBack: [] };
   await Promise.all(Object.entries(pieces).filter(([, v]) => v && v.src).map(async ([k, v]) => {
     const pic = await pictureOf(v.src, v.cut);
     P[k] = { c: pic.c, sub: v.sub, name: v.name, backSrc: v.back, backCut: v.backCut };
@@ -511,17 +642,21 @@ export async function buildScene(pieces, o = {}) {
   }));
   if (mode === 'ghost' && P.acc && ['head', 'eyes'].includes(ACC_AT[P.acc.sub])) delete P.acc;
   const L = layout(P), layers = [];
-  if (mode === 'mannequin') layers.push({ tex: mannequin(L.cuffs, o.skin || '#ECE7DF'), box: { x: 0, y: 0, w: FIG.W, h: FIG.H }, kind: 'skin', key: 'body', gloss: .06, order: 0 });
+  if (mode === 'mannequin') layers.push({ tex: mannequin(L.cuffs, o.skin || '#ECE7DF', L), box: { x: 0, y: 0, w: FIG.W, h: FIG.H }, kind: 'skin', key: 'body', gloss: .06, order: 0 });
   if (mode === 'ghost' && (L.top || L.outer)) layers.push({ ...collarLayer(L.top || L.outer), kind: 'cloth', order: .5, key: 'inside' });
   const ord = { acc: L.acc && ['hand', 'neck'].includes(L.acc.at) ? 5 : 1, shoes: 1, bottom: 2, top: 3, outer: 4 };
   for (const k of ['acc', 'shoes', 'bottom', 'top', 'outer']) {
     if (!L[k]) continue;
-    const tex = texAt(L[k].c, L[k].box), p = P[k];
+    const tex = texAt(L[k].c, L[k].box), p = P[k], torso = k === 'top' || k === 'outer';
     let back = null;
     if (p && p.backSrc) {
-      try { const b = await pictureOf(p.backSrc, p.backCut); back = fitBack(b.c, tex.width, tex.height); } catch (e) { back = null; }
+      try {
+        const b = await pictureOf(p.backSrc, p.backCut), r = (b.c.width / b.c.height) / (P[k].c.width / P[k].c.height), odd = Math.max(r, 1 / r);
+        if (b.flat) info.flatBack.push(p.name);                       // no clean outline: its background would show
+        else if (odd < (k === 'shoes' ? 1.35 : 1.7)) back = fitBack(b.c, tex, torso);
+      } catch (e) { back = null; }
     }
-    if (!back) { back = guessBack(tex); if (k !== 'acc') info.guessed.push(p.name); }
+    if (!back) { back = guessBack(tex, torso); if (k !== 'acc' && !info.flatBack.includes(p.name)) info.guessed.push(p.name); }
     layers.push({ tex, back, box: L[k].box, kind: 'cloth', key: k, order: ord[k], gloss: k === 'shoes' ? .05 : 0 });
   }
   const ready = layers.map(l => ({ ...l, shape: l.tex, tex: grown(l.tex), back: l.back ? grown(l.back) : null }));

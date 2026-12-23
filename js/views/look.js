@@ -174,7 +174,10 @@ async function mount3d(t) {
   draw();
   st.stopDrag = dragTurn(canvas, st, draw, () => { cancelAnimationFrame(st.raf); });
   const notes = [];
-  if (r.info.guessed.length) notes.push('The backs are a guess. To see a piece’s real back, add a back photo on its page.');
+  const gs = r.info.guessed, real = Object.keys(pieces).filter(k => k !== 'acc' && pieces[k] && pieces[k].back).length;
+  if (gs.length && !real) notes.push('The backs are a guess. To see a piece’s real back, add a back photo on its page.');
+  else if (gs.length) notes.push(`The back${gs.length > 1 ? 's' : ''} of the ${listNames(gs)} ${gs.length > 1 ? 'are' : 'is'} a guess. Add a back photo on ${gs.length > 1 ? 'their pages' : 'its page'}.`);
+  if (r.info.flatBack.length) notes.push(`The back photo of the ${listNames(r.info.flatBack)} has no clean cut-out, so its back is a guess. Take it again on a plain background.`);
   if (r.info.flat.length) notes.push(`The ${listNames(r.info.flat)} has no clean cut-out, so it shows as a photo.`);
   $('#t3note', t.el).textContent = notes.join(' ');
   // one slow turn when it opens, so you see it goes all the way round
