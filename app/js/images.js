@@ -265,6 +265,8 @@ function openGaps(C, W, H, beds) {
     const q = lab(C[i], C[i + 1], C[i + 2]), far = D(q, z);
     return far > 13 && beds.some(c => { const k = Math.min(1, q[0] / Math.max(1, c[0])), d = k > .58 ? Math.min(D(q, c), Math.hypot(q[1] - c[1] * k, q[2] - c[2] * k) + (1 - k) * 10) : D(q, c); return d < 11 && d < far * .6; });
   };
+  // at its very end the strip is a hair of bed and cloth mixed: a colour on the way from the one to the other
+  const mixed = (x, y, z) => { const i = at(x, y), q = lab(C[i], C[i + 1], C[i + 2]), a = [q[0] - z[0], q[1] - z[1], q[2] - z[2]]; return beds.some(c => { const v = [c[0] - z[0], c[1] - z[1], c[2] - z[2]], L = v[0] * v[0] + v[1] * v[1] + v[2] * v[2]; if (L < 250) return false; const t = (a[0] * v[0] + a[1] * v[1] + a[2] * v[2]) / L; return t > .16 && Math.hypot(a[0] - t * v[0], a[1] - t * v[1], a[2] - t * v[2]) < 9; }); };
   let below = [];
   const tops = [];
   for (let y = H - 1; y >= 0; y--) {
@@ -276,16 +278,19 @@ function openGaps(C, W, H, beds) {
     below = gaps;
   }
   for (const t of tops) {
-    let { s, e } = t, cut = true, miss = 0;
+    let { s, e } = t, cut = true, miss = 0, hair = 0;
     const w0 = e - s; if (w0 > W * .06) continue;                     // a wide gap ends where it ends
     for (let y = t.y - 1, n = 0; y > 0 && n < H * .34; y--, n++) {
       const L = cloth(s - 7, y), R = cloth(e + 6, y); if (!L || !R) break;
       const l = lab(...L), r = lab(...R); if (D(l, r) > 22) break;
       const z = [0, 1, 2].map(c => (l[c] + r[c]) / 2);
       let a = -1, b = -1;
-      for (let x = Math.max(1, s - 1); x < Math.min(W - 1, e + 1); x++) if (bed(x, y, z)) { if (a < 0) a = x; b = x + 1; } else if (b - a > 1) break; else a = b = -1;
-      if (a < 0 || b - a < 2 || b - a > Math.min(e - s + 1, w0 + 1)) { if (++miss > 3) break; continue; }
-      miss = 0; s = a; e = b;
+      if (hair) { for (let x = Math.max(1, s - 1); x < Math.min(W - 1, e + 1); x++) if (mixed(x, y, z)) { if (a < 0) a = x; b = x + 1; } }
+      else for (let x = Math.max(1, s - 1); x < Math.min(W - 1, e + 1); x++) if (bed(x, y, z)) { if (a < 0) a = x; b = x + 1; } else if (b - a > 1) break; else a = b = -1;
+      if (hair) { if (a < 0) { if (++miss > 4) break; continue; } if (++hair > H * .09) break; miss = 0; }
+      else if (a < 0 || b - a < 2) { if (++miss > 2) { hair = 1; cut = false; miss = 0; y += 3; } continue; }
+      else if (b - a > Math.min(e - s + 1, w0 + 1)) { if (++miss > 3) break; a = Math.max(a, s); b = Math.min(b, e); if (b - a < 2) continue; }
+      else { miss = 0; s = a; e = b; }
       if (b - a < Math.max(3, w0 * .5)) cut = false;
       for (let x = a - 1; x <= b; x++) {
         const i = at(x, y), k = (x - a + 1) / (b - a + 1);

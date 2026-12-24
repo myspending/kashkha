@@ -62,4 +62,4 @@ Tests read photos from /home/claude/testimg (three.jpg, single.jpg, cutout.png):
   - Shader: alpha-to-coverage edges (needs OES_standard_derivatives, falls back), highp, a small depth bias per layer (`uBias`).
   - images.js: `openGaps()` clears the thin strip of bed left at the top of the gap between trouser legs (strict: narrow, bed-coloured, unlike the cloth on both sides); striped clothes that came out in shreds on a bed of the same colour are joined again (`torn > 10`). Cut-outs made before keep their old edges.
   - Bench for the model (many outfits × angles on one sheet, no app around it): tools/bench3d.py; gapcheck.py there compares two versions of the background remover on every test photo.
-
+- 1.0.14: `openGaps()`: the last hair of the strip at the top of the gap gets the colour of the cloth beside it (`mixed`), and rows wider than expected are cleared too, so no small bar is left in the gap.
