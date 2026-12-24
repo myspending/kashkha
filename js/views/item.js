@@ -9,10 +9,10 @@ import { tintOf, isCut, img, subName } from '../ui.js';
 import { app } from '../app.js';
 
 function body(it) {
-  const c = colorOf(it.color);
+  const c = colorOf(it.color), shoe = it.type === 'shoes';
   const cpw = it.price && it.wearCount ? Math.round(it.price / it.wearCount) : null;
   return `${sheetHead(it.name, `${subName(it)} · ${c.name}`)}
-  <div class="hero ${isCut(it) ? '' : 'photo'} ${it.back ? 'two' : ''}" style="--tint:${tintOf(it)}">${img(it)}${it.back ? `<div class="fb"><button class="on" data-act="itSide" data-v="front">Front</button><button data-act="itSide" data-v="back">Back</button></div>` : ''}</div>
+  <div class="hero ${isCut(it) ? '' : 'photo'} ${it.back ? 'two' : ''}" style="--tint:${tintOf(it)}">${img(it)}${it.back ? `<div class="fb"><button class="on" data-act="itSide" data-v="front">${shoe ? 'One side' : 'Front'}</button><button data-act="itSide" data-v="back">${shoe ? 'Other side' : 'Back'}</button></div>` : ''}</div>
   <div class="tags">
     <span class="tag"><i style="background:${c.hex}"></i>${esc(c.name)}</span>
     <span class="tag">${esc(TYPE[it.type] ? TYPE[it.type].one : it.type)}${it.sub ? ' · ' + esc(it.sub) : ''}</span>
@@ -30,7 +30,7 @@ function body(it) {
     <div class="row"><span class="ri">${ic('drop', 18, 2)}</span><span class="rt"><b>In the laundry</b><small>Left out of looks until it’s back</small></span><button class="sw ${it.laundry ? 'on' : ''}" data-act="laundry" data-id="${esc(it.id)}" role="switch" aria-checked="${!!it.laundry}" aria-label="In the laundry"></button></div>
     <button class="row press" data-act="looksWith" data-id="${esc(it.id)}"><span class="ri">${ic('looks', 18, 2)}</span><span class="rt"><b>Looks with this</b><small>Every outfit it goes in</small></span>${ic('chev', 18, 2, 'chev')}</button>
     <button class="row press" data-act="editItem" data-id="${esc(it.id)}"><span class="ri">${ic('edit', 18, 2)}</span><span class="rt"><b>Edit details</b><small>Name, type, colour, how dressy</small></span>${ic('chev', 18, 2, 'chev')}</button>
-    <button class="row press" data-act="itemBack" data-id="${esc(it.id)}"><span class="ri">${ic('turn', 18, 2)}</span><span class="rt"><b>${it.back ? 'Back photo' : 'Add a back photo'}</b><small>${it.back ? 'Shown when you turn the try-on round' : 'Optional: its real back in the 360° try-on'}</small></span>${it.back ? '<img class="bth" alt="">' : ic('chev', 18, 2, 'chev')}</button>
+    <button class="row press" data-act="itemBack" data-id="${esc(it.id)}"><span class="ri">${ic('turn', 18, 2)}</span><span class="rt"><b>${shoe ? (it.back ? 'Photo of the other side' : 'Add the other side') : it.back ? 'Back photo' : 'Add a back photo'}</b><small>${it.back ? 'Shown when you turn the try-on round' : shoe ? 'Optional: the inner side of the shoe in the 360° try-on' : 'Optional: its real back in the 360° try-on'}</small></span>${it.back ? '<img class="bth" alt="">' : ic('chev', 18, 2, 'chev')}</button>
   </div>
   <button class="btn danger sm" style="width:100%;margin-top:14px" data-act="deleteItem" data-id="${esc(it.id)}">${ic('trash', 17, 2)}Delete from closet</button>
   <p class="help" style="text-align:center">${esc(it.isSample ? 'Sample piece' : 'Added ' + new Date(it.created || Date.now()).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' }))}${it.lastWorn ? ' · ' + esc(wornText(it.lastWorn)) : ''}</p>`;
@@ -96,25 +96,25 @@ async function saveBack(it, canvas) {
   // the front shows which way up it goes
   let front = null;
   if (isCut(it)) { try { front = { canvas: toCanvas(await loadImage(imgOf(it)), 600), cut: true }; } catch (e) { front = null; } }
-  const d = makeBack(canvas, front);
+  const d = makeBack(canvas, front, null, null, it.type === 'shoes' || it.type === 'accessory');
   const old = it.back;
   it.back = await putBlob(await sideBlob(d, 900)); it.backCut = !!d.cut;
   await saveItem(it);
   if (old) await delBlob(old);
   reopen(it);
-  toast(d.cut ? 'Back photo added' : 'Back photo added. No clean cut-out, so its background may show');
+  toast(it.type === 'shoes' ? 'Photo added' : d.cut ? 'Back photo added' : 'Back photo added. No clean cut-out, so its background may show');
 }
 async function newBack(it) {
   const { camera } = await import('./add.js');
-  const r = await camera({ mode: 'back', onFallback: c => saveBack(it, c) });
+  const r = await camera({ mode: 'back', shoe: it.type === 'shoes', onFallback: c => saveBack(it, c) });
   if (r && r.canvases && r.canvases[0]) await saveBack(it, r.canvases[0]);
 }
 ACT.itemBack = async el => {
   const it = itemById(el.dataset.id); if (!it) return;
   if (!it.back) { await newBack(it); return; }
-  openSheet(`${sheetHead('Back photo', it.name)}
+  openSheet(`${sheetHead(it.type === 'shoes' ? 'The other side' : 'Back photo', it.name)}
     <div class="hero ${it.backCut ? '' : 'photo'}" style="--tint:${tintOf(it)}"><img src="${esc(await blobURL(it.back))}" alt="Back of ${esc(it.name)}"></div>
-    <p class="help">Shown when you turn the 360° try-on to the back.</p>
+    <p class="help">${it.type === 'shoes' ? 'The inner side of the shoe in the 360° try-on.' : 'Shown when you turn the 360° try-on to the back.'}</p>
     <div class="acts"><button class="btn sec press" data-act="itemBackNew" data-id="${esc(it.id)}">${ic('camera', 18, 2)}Change</button><button class="btn danger press" data-act="itemBackDel" data-id="${esc(it.id)}">${ic('trash', 17, 2)}Remove</button></div>`, { kind: 'back' });
 };
 ACT.itemBackNew = async el => {

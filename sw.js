@@ -1,7 +1,7 @@
 /* Kashkha · works offline. Made by tools/release.py: don't edit the list by hand. */
-const VERSION = '1.0.14';
+const VERSION = '1.0.15';
 const RELEASED = '2026-12-24';
-const NOTES = 'The 3D try-on, redone: sleeves hang down, arms stand beside the body and shoulders slope, like clothes on a person|Your front and back photos now meet at the sides without a seam|Cleaner cut-outs: the gap between trouser legs, and striped clothes';
+const NOTES = 'Try-on 360°: the shoes are worn now, one on each foot, toes forward|Works with one shoe or a pair, from the side or from above. Best: one shoe, from the side|Slides show the foot, boots go under the trousers';
 const CACHE = 'kashkha-' + VERSION;
 const FILES = [
   "./",
@@ -45,6 +45,7 @@ const FILES = [
   "js/images.js",
   "js/palette.js",
   "js/samples.js",
+  "js/shoes3d.js",
   "js/sides.js",
   "js/store.js",
   "js/tryon3d.js",

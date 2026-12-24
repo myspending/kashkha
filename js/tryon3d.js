@@ -3,15 +3,17 @@
  * with plain WebGL. The back of a piece is its back photo if you added one, otherwise a guess made from the front.
  * Free, works offline, nothing leaves the phone. */
 import { loadImage, autoCutout, lab } from './images.js';
+import { wearShoes, bareFoot, FEET } from './shoes3d.js';
 
 export const FIG = { W: 372, H: 620, CX: 186, CY: 310 };
-const C = FIG.CX, PX = 3, G = 2, BACK = .92, ARM = 188, J = { y: 128, dx: 60 };
-const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+export const PX = 3;
+const C = FIG.CX, G = 2, BACK = .92, ARM = 188, J = { y: 128, dx: 60 };
+export const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+export const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 /* round for arms and legs, flatter for a wide body: a chest is wider than it is deep */
 const depthOf = R => R * (.96 - .34 * smooth(12, 66, R));
-const cv = (w, h) => { const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h)); return c; };
-const ctx2 = c => c.getContext('2d', { willReadFrequently: true });
+export const cv = (w, h) => { const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h)); return c; };
+export const ctx2 = c => c.getContext('2d', { willReadFrequently: true });
 
 /* ======================= the shape: one soft shell ======================= */
 /* ∇²u = -1 inside the outline, u = 0 outside: sqrt(2u) is then the radius of a round tube with that outline.
@@ -44,7 +46,7 @@ function poisson(mask, nx, ny, h, sole) {
   }
   return u;
 }
-function boxBlur(a, W, H, r) {
+export function boxBlur(a, W, H, r) {
   const t = new Float32Array(a.length), k = 1 / (2 * r + 1), sum = new Float32Array(W);
   for (let y = 0, o = 0; y < H; y++, o += W) {
     let s = 0; for (let x = -r; x <= r; x++) s += a[o + clamp(x, 0, W - 1)];
@@ -73,7 +75,7 @@ export function buildMeshes(layers, hold = [], arms = []) {
   return [...(skin.length ? shell(skin, [], []) : []), ...(cloth.length ? shell(cloth, hold, arms) : [])];
 }
 const EDGE = 4;
-function shell(layers, hold, arms) {
+export function shell(layers, hold, arms, { thick } = {}) {
   const UW = FIG.W, UH = FIG.H;
   const drawn = (list, more) => { const c = cv(UW, UH), x = ctx2(c); x.imageSmoothingQuality = 'high'; for (const L of list) for (const pic of [L.shape || L.tex, L.shapeBack]) if (pic) { const b = L.shape ? L.sbox || L.box : L.box; x.drawImage(pic, b.x, b.y, b.w, b.h); } for (const h of more) x.drawImage(h, 0, 0); return c; };
   const shoes = layers.filter(L => L.key === 'shoes'), rest = drawn(layers.filter(L => L.key !== 'shoes'), hold), uc = shoes.length ? cv(UW, UH) : rest, ux = ctx2(uc);
@@ -103,7 +105,7 @@ function shell(layers, hold, arms) {
     }
     if (q.floor) {                                                    // shoes stand on the floor: they are as wide at the sole as above it
       let low = 0; for (let k = 0; k < N; k++) if (m[k]) low = Math.floor(k / LW);
-      for (let k = 0; k < N - LW; k++) if (m[k] && !m[k + LW] && !ins[k + LW] && Math.floor(k / LW) > low - 6) sole[k] = 1;
+      for (let k = 0; k < N - LW; k++) if (m[k] && !m[k + LW] && !ins[k + LW] && Math.floor(k / LW) > low - 3) sole[k] = 1;
     }
     masks.push(m);
   }
@@ -117,8 +119,9 @@ function shell(layers, hold, arms) {
       // near the edge the lattice is coarse: use the true distance to the outline, so the edge rolls round cleanly
       if (a < .96) { [ax, ay] = grad(x * G, y * G); g = Math.hypot(ax, ay); if (g > 1e-4 && !(floor && ay < 0 && -ay > Math.abs(ax) * .8)) { d = clamp((a - .5) / g, 0, EDGE); rho = Math.max(d + .01, Math.hypot(gx, gy)); } }
       const w = smooth(.72, .96, a), Rt = d >= 0 ? Math.sqrt(Math.max(0, d * (2 * rho - d))) : 0;
+      if (floor && thick) R = thick(x * G, y * G, R);
       if (d >= 0) R = Rt * (1 - w) + R * w;
-      Z[k] = depthOf(R);
+      Z[k] = floor && thick ? R : depthOf(R);
       const f = dz(R);
       let nx = -f * gx, ny = -f * gy, nz = R, l = Math.hypot(nx, ny, nz) || 1;
       nx /= l; ny /= l; nz /= l;
@@ -127,6 +130,13 @@ function shell(layers, hold, arms) {
         nx = ex / el * (1 - w) + nx * w; ny = ey / el * (1 - w) + ny * w; nz = ez / el * (1 - w) + nz * w;
       }
       M[k * 3] = nx; M[k * 3 + 1] = ny; M[k * 3 + 2] = nz;
+    }
+    // with a thickness of its own, which way the surface faces comes from the finished shape
+    if (floor && thick) for (let k = LW; k < N - LW; k++) {
+      if (!mask[k]) continue;
+      const z = j => mask[j] ? Z[j] : 0, dn = sole[k] ? Z[k] : z(k + LW), a = ua((k % LW) * G, Math.floor(k / LW) * G), w = sole[k] ? 1 : smooth(.6, .97, a);
+      let nx = -(z(k + 1) - z(k - 1)) / (2 * G), ny = -(dn - z(k - LW)) / (2 * G), l = Math.hypot(nx, ny, 1); nx /= l; ny /= l;
+      M[k * 3] = M[k * 3] * (1 - w) + nx * w; M[k * 3 + 1] = M[k * 3 + 1] * (1 - w) + ny * w; M[k * 3 + 2] = M[k * 3 + 2] * (1 - w) + w / l;
     }
     return { Z, M };
   };
@@ -332,9 +342,9 @@ export function makeTurn(canvas, opt = {}) {
     pass(0);
   }
   /* where a figure point lands on the canvas, in CSS px (for the podium under the feet) */
-  function project(x, y, z = 0, deg = 0) {
-    const w = canvas.clientWidth, h = canvas.clientHeight, fov = o.fov * Math.PI / 180, D = (FIG.H / 2) / o.fill / Math.tan(fov / 2), a = deg * Math.PI / 180;
-    const X = (x - FIG.CX) * Math.cos(a) + z * Math.sin(a), Z = -(x - FIG.CX) * Math.sin(a) + z * Math.cos(a), Y = FIG.CY - y, t = 1 / Math.tan(fov / 2), cz = D - Z;
+  function project(x, y, z = 0, deg = 0, tilt = 0) {
+    const w = canvas.clientWidth, h = canvas.clientHeight, fov = o.fov * Math.PI / 180, D = (FIG.H / 2) / o.fill / Math.tan(fov / 2), a = deg * Math.PI / 180, b = tilt * Math.PI / 180;
+    const X = (x - FIG.CX) * Math.cos(a) + z * Math.sin(a), Z0 = -(x - FIG.CX) * Math.sin(a) + z * Math.cos(a), Y0 = FIG.CY - y, Y = Y0 * Math.cos(b) - Z0 * Math.sin(b), Z = Y0 * Math.sin(b) + Z0 * Math.cos(b), t = 1 / Math.tan(fov / 2), cz = D - Z;
     return { x: ((t / (w / h)) * X / cz + 1) / 2 * w, y: (1 - (t * Y / cz + o.cy)) / 2 * h, s: t * h / 2 / cz };
   }
   function dispose() { try { free(); const l = gl.getExtension('WEBGL_lose_context'); if (l) l.loseContext(); } catch (e) { /* gone */ } }
@@ -342,7 +352,7 @@ export function makeTurn(canvas, opt = {}) {
 }
 
 /* ======================= placing your pictures on the figure ======================= */
-function trimmed(src) {
+export function trimmed(src) {
   const w = src.width, h = src.height, c = cv(w, h), x = ctx2(c); x.drawImage(src, 0, 0);
   const d = x.getImageData(0, 0, w, h).data;
   let x0 = w, y0 = h, x1 = -1, y1 = -1;
@@ -351,8 +361,8 @@ function trimmed(src) {
   const o = cv(x1 - x0 + 1, y1 - y0 + 1); ctx2(o).drawImage(c, -x0, -y0);
   return o;
 }
-const alphaOf = c => { const d = ctx2(c).getImageData(0, 0, c.width, c.height).data, a = new Uint8Array(c.width * c.height); for (let i = 0; i < a.length; i++) a[i] = d[i * 4 + 3] > 110 ? 1 : 0; return a; };
-function runsAt(a, W, y) { const r = []; let x = 0; while (x < W) { if (a[y * W + x]) { const s = x; while (x < W && a[y * W + x]) x++; r.push([s, x]); } else x++; } return r; }
+export const alphaOf = c => { const d = ctx2(c).getImageData(0, 0, c.width, c.height).data, a = new Uint8Array(c.width * c.height); for (let i = 0; i < a.length; i++) a[i] = d[i * 4 + 3] > 110 ? 1 : 0; return a; };
+export function runsAt(a, W, y) { const r = []; let x = 0; while (x < W) { if (a[y * W + x]) { const s = x; while (x < W && a[y * W + x]) x++; r.push([s, x]); } else x++; } return r; }
 /* how deep inside the outline each pixel is (two passes, good to a few percent) */
 function depthIn(a, W, H) {
   const d = new Float32Array(W * H);
@@ -361,7 +371,7 @@ function depthIn(a, W, H) {
   return d;
 }
 /* how far every pixel is from the ones that are on; from, if given, gets the nearest of them */
-function away(on, w, h, from) {
+export function away(on, w, h, from) {
   const N = w * h, d = new Float32Array(N), D = 1.4142;
   for (let i = 0; i < N; i++) { if (!on[i]) d[i] = 1e4; if (from) from[i] = on[i] ? i : -1; }
   for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) {
@@ -408,15 +418,15 @@ function clean(c, rim) {
   im.data.set(q); x.putImageData(im, 0, 0);
   return c;
 }
-const sized = (c, w, h) => { const o = cv(w, h), x = ctx2(o); x.imageSmoothingQuality = 'high'; x.drawImage(c, 0, 0, o.width, o.height); return o; };
-function turned(c, rad) {
+export const sized = (c, w, h) => { const o = cv(w, h), x = ctx2(o); x.imageSmoothingQuality = 'high'; x.drawImage(c, 0, 0, o.width, o.height); return o; };
+export function turned(c, rad) {
   if (Math.abs(rad) < .004) return c;
   const co = Math.abs(Math.cos(rad)), si = Math.abs(Math.sin(rad)), o = cv(c.width * co + c.height * si + 2, c.width * si + c.height * co + 2), x = ctx2(o);
   x.imageSmoothingQuality = 'high'; x.translate(o.width / 2, o.height / 2); x.rotate(rad); x.drawImage(c, -c.width / 2, -c.height / 2);
   return trimmed(o);
 }
 /* the slope of a line of points (x over y), leaving out the odd ones */
-function lean(pts) {
+export function lean(pts) {
   let use = pts;
   for (let n = 0, b = 0, a0 = 0; n < 3; n++) {
     let sy = 0, sx = 0, syy = 0, sxy = 0; const m = use.length; if (m < 8) return 0;
@@ -731,10 +741,11 @@ export function layout(p) {
     const c = p.bottom.c, short = p.bottom.sub === 'shorts', a = alphaOf(c), ws = [];
     for (let y = Math.round(c.height * .14); y < c.height * .3; y += 2) { const r = runsAt(a, c.width, y); if (r.length) ws.push(r[r.length - 1][1] - r[0][0]); }
     const hip = ws.length ? ws.sort((x, y) => x - y)[ws.length >> 1] : c.width;
-    const len = short ? 186 : 326, s = len / c.height, sx = Math.min(1, 110 / (hip * s), 168 / (c.width * s));
+    const len = short ? 186 : p.feet ? clamp(597 - p.feet.collar + 7, 566, 577) - 240 : 326, s = len / c.height, sx = Math.min(1, 110 / (hip * s), 168 / (c.width * s));
     put('bottom', c, C - c.width * s * sx / 2, 240, c.width * s * sx, len);
   }
-  if (p.shoes) { const c = p.shoes.c, w = 112, h = Math.min(60, c.height * w / c.width); put('shoes', c, C - w / 2, 597 - h, w, h); }
+  if (p.feet) out.feet = p.feet;
+  if (p.shoes && !p.feet) { const c = p.shoes.c, w = 112, h = Math.min(60, c.height * w / c.width); put('shoes', c, C - w / 2, 597 - h, w, h); }
   if (p.top) wear('top', p.top, 92);
   if (p.outer) wear('outer', p.outer, 88.5);
   if (p.top && p.outer) out.tuck = tuckUnder(out.top, out.outer);
@@ -777,7 +788,9 @@ function spline(x, pts) {
 const HALF = [[1, 330], [7, 372], [11, 420], [12.5, 452], [14, 486], [16.5, 528], [18, 556], [14, 572], [15, 588], [27, 592], [39, 588], [38, 572], [32, 556],
   [38, 512], [40.5, 482], [39, 452], [43, 418], [50, 370], [55, 322], [55, 292], [51, 268], [46, 246], [50, 214], [56, 182], [57, 158],
   [62, 140], [64, 122], [57, 112], [41, 104], [22, 98], [13, 92], [12, 76]];
-function bodyPath(x) { x.beginPath(); spline(x, HALF.map(([d, y]) => [C + d, y]).concat(HALF.slice().reverse().map(([d, y]) => [C - d, y]))); x.closePath(); }
+/* in shoes: the ankle goes straight down */
+const SHOD = [...HALF.slice(0, 5), [16, 524], [17.6, 550], [18.2, 572], [18.8, 590], [27, 593], [35.2, 590], [35.8, 572], [36.4, 550], [37.5, 524], ...HALF.slice(14)];
+function bodyPath(x, shod) { const H = shod ? SHOD : HALF; x.beginPath(); spline(x, H.map(([d, y]) => [C + d, y]).concat(H.slice().reverse().map(([d, y]) => [C - d, y]))); x.closePath(); }
 function headPath(x) { x.beginPath(); spline(x, [[C, 10], [C + 17, 15], [C + 24.5, 36], [C + 21, 60], [C + 12, 74], [C, 79], [C - 12, 74], [C - 21, 60], [C - 24.5, 36], [C - 17, 15]]); x.closePath(); }
 function drawArm(x, a) {
   const nx = -a.dy, ny = a.dx, P = (t, w) => { const px = a.jx + (a.x - a.jx) * t, py = a.jy + (a.y - a.jy) * t; return [[px + nx * w, py + ny * w], [px - nx * w, py - ny * w]]; };
@@ -820,8 +833,9 @@ function mannequin(cuffs, color, L) {
   const W = FIG.W, H = FIG.H, c = cv(W, H), x = ctx2(c), N = W * H, UNDER = 15;
   const cloth = cv(W, H), kx = ctx2(cloth);
   for (const k of ['shoes', 'bottom', 'top', 'outer']) if (L[k]) { const b = L[k].box; const f = k === 'top' ? L.tuck : k === 'bottom' ? L.trim : null; kx.drawImage(f ? f(L[k].c) : L[k].c, b.x, b.y, b.w, b.h); }
+  if (L.feet) for (const f of [-1, 1]) kx.fillRect(C + f * FEET - 15, 597 - L.feet.collar + 3, 30, L.feet.collar);
   const cover = alphaOf(cloth), sl = L.sleeves || {}, hem = L.bottom ? L.bottom.box.y + L.bottom.box.h - 5 : 0;
-  const add = (paint, shows, beside, under = UNDER) => {
+  const add = (paint, shows, beside, under = UNDER, more = []) => {
     const p = cv(W, H), px = ctx2(p); px.fillStyle = color; paint(px);
     const im = px.getImageData(0, 0, W, H), d = im.data, see = new Uint8Array(N), near = beside && new Uint8Array(N);
     for (let i = 0; i < N; i++) {
@@ -835,6 +849,7 @@ function mannequin(cuffs, color, L) {
       const keep = see[i] || (cover[i] && far[i] < under); if (!keep) d[i * 4 + 3] = 0;
       hi.data[i * 4 + 3] = keep && !(by && by[i] < 5) ? d[i * 4 + 3] : 0;
     }
+    for (const i of more) if (!(by && by[i] < 5)) hi.data[i * 4 + 3] = 255;
     px.putImageData(im, 0, 0); hx.putImageData(hi, 0, 0); x.drawImage(p, 0, 0);
     return hold;
   };
@@ -843,7 +858,7 @@ function mannequin(cuffs, color, L) {
     q.save(); q.beginPath(); q.moveTo(lo[0], 0);
     for (let y = 0; y < H; y++) { q.lineTo(lo[y], y); q.lineTo(lo[y], y + 1); }
     for (let y = H - 1; y >= 0; y--) { q.lineTo(hi[y], y + 1); q.lineTo(hi[y], y); }
-    q.closePath(); q.clip(); bodyPath(q); q.fill(); q.restore();
+    q.closePath(); q.clip(); bodyPath(q, !!L.feet); q.fill(); q.restore();
     headPath(q); q.fill();
     q.beginPath(); q.moveTo(C - 12, 68); q.lineTo(C + 12, 68); q.lineTo(C + 13.5, 98); q.lineTo(C - 13.5, 98); q.closePath(); q.fill();
   };
@@ -851,11 +866,14 @@ function mannequin(cuffs, color, L) {
   const hold = { body: add(body, (X, Y) => Y < 104 || (Y < 200 ? !(sl.L || sl.R) || Math.abs(X - C) < 44 : Y < 262 || Y > hem), null, L.top || L.outer ? UNDER : 44) };
   for (const [k, side] of [['L', -1], ['R', 1]]) {
     const a = cuffs[k], q = sl[k], past = (X, Y) => q ? (X - q.x) * Math.sin(q.ang) * side + (Y - q.y) * Math.cos(q.ang) - q.len : Y - 180;
+    // the end of the sleeve carried on a little: an open cuff
+    const more = [];
+    if (q) for (let i = 0; i < N; i++) { const X = i % W, Y = (i / W) | 0; if (q.mask[i] && past(X, Y) > -8) for (let d = 3; d <= 15; d += 3) { const u = Math.round(X + Math.sin(q.ang) * side * d), v = Math.round(Y + Math.cos(q.ang) * d); if (u >= 0 && v >= 0 && u < W && v < H) more.push(v * W + u); } }
     hold[k] = add(p => {
       drawArm(p, a);
       p.strokeStyle = 'rgba(120,105,90,.2)'; p.lineWidth = .9;
       const nx = -a.dy * 8.6, ny = a.dx * 8.6; p.beginPath(); p.moveTo(a.x + nx, a.y + ny); p.lineTo(a.x - nx, a.y - ny); p.stroke();
-    }, (X, Y) => !q || past(X, Y) > -2, (X, Y) => (X - C) * side > 0 && past(X, Y) > 3);      // an arm shows from the cuff on
+    }, (X, Y) => !q || past(X, Y) > -2, (X, Y) => (X - C) * side > 0 && past(X, Y) > 3, UNDER, more);      // an arm shows from the cuff on
   }
   return { pic: c, hold };
 }
@@ -863,7 +881,7 @@ const texAt = (src, box) => sized(src, box.w * PX, box.h * PX);
 /* a picture ready to wrap round the shape: some empty space around it, its rim repainted with the cloth just inside (the last pixels of
    a cut-out are always a little mixed with the bed; on a turning edge they'd stretch into a seam), and grown by a hair so no gap shows */
 const ROOM = 4;
-function wrap(c, box, rim) {
+export function wrap(c, box, rim) {
   const m = ROOM * PX, w = c.width + 2 * m, h = c.height + 2 * m, N = w * h, o = cv(w, h), x = ctx2(o);
   x.drawImage(c, m, m);
   const im = x.getImageData(0, 0, w, h), a = evened(im.data, w, h, rim > 1 ? 2 : 0), q = repaint(im.data, a, w, h, Math.round(rim * PX)), OUT = 1.6 * PX, far = away(a, w, h);
@@ -872,7 +890,7 @@ function wrap(c, box, rim) {
   return { tex: o, box: { x: box.x - ROOM, y: box.y - ROOM, w: box.w + 2 * ROOM, h: box.h + 2 * ROOM } };
 }
 /* the front and the back meet at the sides, but two photos never have quite the same light: near the sides both lean towards the middle of the two */
-function meet(f, b) {
+export function meet(f, b) {
   const W = f.width, H = f.height, k = Math.min(1, 150 / Math.max(W, H)), w = Math.max(8, Math.round(W * k)), h = Math.max(8, Math.round(H * k)), N = w * h;
   const small = c => { const o = cv(w, h), x = ctx2(o); x.imageSmoothingQuality = 'high'; x.drawImage(c, 0, 0, w, h); const d = x.getImageData(0, 0, w, h).data, ch = [0, 1, 2, 3].map(() => new Float32Array(N)), odd = frontOnly(d, Uint8Array.from(ch[0], (v, i) => d[i * 4 + 3] > 127 ? 1 : 0), w, h).odd; for (let i = 0; i < N; i++) { const a = odd[i] ? 0 : d[i * 4 + 3] / 255; ch[3][i] = a; for (let c = 0; c < 3; c++) ch[c][i] = d[i * 4 + c] * a; } for (const a of ch) { boxBlur(a, w, h, 3); boxBlur(a, w, h, 3); } return { d, ch }; };
   const F = small(f), B = small(b), on = new Uint8Array(N); for (let i = 0; i < N; i++) on[i] = F.d[i * 4 + 3] > 127 || B.d[i * 4 + 3] > 127 ? 1 : 0;
@@ -1067,7 +1085,7 @@ export function fitBack(c, tex, torso) {
 
 /* ======================= a look → layers → meshes ======================= */
 const sleep0 = () => new Promise(r => setTimeout(r, 0));                 // lets the screen breathe between pieces
-const mirrored = c => { const o = cv(c.width, c.height), x = ctx2(o); x.translate(c.width, 0); x.scale(-1, 1); x.drawImage(c, 0, 0); return o; };
+export const mirrored = c => { const o = cv(c.width, c.height), x = ctx2(o); x.translate(c.width, 0); x.scale(-1, 1); x.drawImage(c, 0, 0); return o; };
 /* the figure's own colour, a little wider than the figure */
 function grown(c, color) {
   const w = c.width, h = c.height, o = cv(w, h), x = ctx2(o); x.fillStyle = color; x.fillRect(0, 0, w, h); x.drawImage(c, 0, 0);
@@ -1076,23 +1094,35 @@ function grown(c, color) {
   x.putImageData(im, 0, 0);
   return o;
 }
-async function pictureOf(src, cut) {
+async function pictureOf(src, cut, small) {
   const im = await loadImage(src);
   const c = cv(im.naturalWidth || im.width, im.naturalHeight || im.height); c.getContext('2d').drawImage(im, 0, 0);
   const k = Math.min(1, 900 / Math.max(c.width, c.height)), s = k < 1 ? (() => { const o = cv(c.width * k, c.height * k); o.getContext('2d').drawImage(c, 0, 0, o.width, o.height); return o; })() : c;
   if (cut) return { c: trimmed(s), flat: false };
-  const r = autoCutout(s);
+  const r = autoCutout(s, { small });
   if (r.ok) return { c: trimmed(r.canvas), flat: false };
   // no clean cut-out: show the photo as a soft card
   const o = cv(s.width, s.height), x = o.getContext('2d'), rr = Math.min(s.width, s.height) * .12;
   x.beginPath(); x.roundRect ? x.roundRect(0, 0, s.width, s.height, rr) : x.rect(0, 0, s.width, s.height); x.clip(); x.drawImage(s, 0, 0);
   return { c: o, flat: true };
 }
+/* how high up the hem is over the feet, where it's highest */
+function hemOver(g) {
+  const W = Math.round(g.box.w), H = Math.round(g.box.h), a = alphaOf(sized(g.c, W, H)); let up = H;
+  for (const f of [-1, 1]) for (let d = -11; d <= 11; d++) { const x = Math.round(C + f * FEET + d - g.box.x); if (x < 0 || x >= W) continue; let y = H - 1; while (y > 0 && !a[y * W + x]) y--; if (y > H * .8) up = Math.min(up, y); }
+  return g.box.y + up;
+}
+/* a mesh without what's above a height */
+function below(m, y0) {
+  const at = i => m.V[m.I[i] * 8 + 1], keep = (a, b) => { const o = []; for (let i = a; i < b; i += 3) if (Math.max(at(i), at(i + 1), at(i + 2)) > y0) o.push(m.I[i], m.I[i + 1], m.I[i + 2]); return o; };
+  const f = keep(0, m.nF), b = keep(m.nF, m.I.length); return f.length + b.length === m.I.length ? m : { ...m, I: m.I.constructor.from(f.concat(b)), nF: f.length };
+}
+const worn = new Map();                                                  // the last few shoes, ready to wear
 /* pieces: { top, outer, bottom, shoes, acc } of { src, cut, sub, back, backCut } */
 export async function buildScene(pieces, o = {}) {
   const mode = o.body === false ? 'ghost' : 'mannequin', P = {}, info = { guessed: [], flat: [], flatBack: [] };
   await Promise.all(Object.entries(pieces).filter(([, v]) => v && v.src).map(async ([k, v]) => {
-    const pic = await pictureOf(v.src, v.cut);
+    const pic = await pictureOf(v.src, v.cut, k === 'shoes' || k === 'acc');
     P[k] = { c: pic.c, flat: pic.flat, sub: v.sub, name: v.name, backSrc: v.back, backCut: v.backCut };
     if (pic.flat) info.flat.push(v.name);
   }));
@@ -1101,6 +1131,18 @@ export async function buildScene(pieces, o = {}) {
   for (const k in WIDE) if (P[k]) Object.assign(P[k], P[k].flat ? { tl: P[k].c.width * .1, tr: P[k].c.width * .9, L: null, R: null, c: sized(P[k].c, WIDE[k] * 1.25 * PX, WIDE[k] * 1.25 * PX * P[k].c.height / P[k].c.width) } : hang(P[k].c, WIDE[k]));
   if (P.bottom && !P.bottom.flat) P.bottom.c = upright(P.bottom.c);
   await sleep0();
+  // shoes are shapes of their own: one on each foot
+  if (P.shoes && !P.shoes.flat) {
+    const q = pieces.shoes, id = [q.src, q.cut, q.sub, q.back].join('|');
+    try {
+      if (!worn.has(id)) {
+        const b = q.back ? await pictureOf(q.back, q.backCut, true) : null;
+        worn.set(id, wearShoes(P.shoes, b && !b.flat ? b.c : null)); if (worn.size > 5) worn.delete(worn.keys().next().value);
+      }
+      P.feet = worn.get(id);
+    } catch (e) { console.warn('shoes', e); }
+    await sleep0();
+  }
   const L = layout(P), layers = [];
   if (L.bottom && (L.top || L.outer) && !(P.bottom.flat || (P.top && P.top.flat) || (P.outer && P.outer.flat))) L.trim = underTop(L);
   const { pic, hold } = mannequin(L.cuffs, o.skin || '#ECE7DF', L);
@@ -1139,7 +1181,12 @@ export async function buildScene(pieces, o = {}) {
     const a = alphaOf(hold[k]); for (let i = 0; i < a.length; i++) if (q.mask[i]) a[i] = 1;
     arms.push({ ...q.cap, mask: a, body: q.body });
   }
-  return { meshes: buildMeshes(ready, [hold.body, hold.L, hold.R], arms), info, layout: L };
+  // trousers go on a little below their hem, so the leg ends in an open edge and not in a gathered one
+  const hem = cv(FIG.W, FIG.H);
+  if (L.bottom && !P.bottom.flat && !L.shoes) { const b = L.bottom.box, x = ctx2(hem); x.beginPath(); x.rect(0, b.y + b.h - 18, FIG.W, 60); x.clip(); for (let d = 4; d <= 20; d += 4) x.drawImage(L.bottom.c, b.x, b.y + d, b.w, b.h); }
+  // the part of a boot inside a trouser leg is left out, so it can't come through the cloth
+  const hemY = L.feet && L.bottom && !P.bottom.flat ? hemOver(L.bottom) - 7 : 0, feet = L.feet ? L.feet.meshes.map(m => below(m, hemY)) : []; if (L.feet && L.feet.bed && mode === 'mannequin') feet.push(...[-1, 1].map(f => bareFoot(f, L.feet.bed, o.skin || '#ECE7DF')));
+  return { meshes: [...buildMeshes(ready, [hold.body, hold.L, hold.R, hem], arms), ...feet], info, layout: L };
 }
 
 /* turning with a finger: all the way round, with a little glide */
