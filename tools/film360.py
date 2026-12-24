@@ -5,7 +5,7 @@ import harness, base64
 from camfeed import feed, show
 S = '/home/claude/pairtest/s/'; MODE = sys.argv[1] if len(sys.argv) > 1 else 'stills'; DARK = 'light' not in sys.argv
 OUT = '/tmp/fr2'; os.makedirs(OUT, exist_ok=True)
-if MODE == 'film': [os.remove(f'{OUT}/{f}') for f in os.listdir(OUT)]
+if MODE == 'film' and 'again' not in sys.argv: [os.remove(f'{OUT}/{f}') for f in os.listdir(OUT)]
 srv = start()
 def tap(page, sel, wait=500):
     loc = page.locator(sel); (loc.last if sel.startswith('.sheet') else loc.first).click(); page.wait_for_timeout(wait)
@@ -38,7 +38,7 @@ with sync_playwright() as p:
     page.evaluate("""async () => { const u = await import('./js/util.js'), h = document.querySelector('#t3'), t = u.topSheet().t3; h.style.position = 'relative'; h.style.zIndex = 99;
       window.__set = (a, z) => { const f = t.T.project(186, 577), H = h.clientHeight, W = h.clientWidth, k = Math.min(1, (z - 1) / 1.8); window.__dpr = Math.min(8, 3 * z);
         // the point between the feet moves to the middle of the picture as it comes closer
-        const ox = f.x, oy = f.y, tx = (W / 2 - f.x) * k, ty = (H * .52 - f.y) * k; h.style.transformOrigin = `${ox}px ${oy}px`; h.style.transform = z > 1 ? `translate(${tx}px, ${ty}px) scale(${z})` : ''; document.querySelector('#t3deg').style.opacity = z > 1.02 ? 0 : ''; t.angle = a; t.draw(); }; }""")
+        const ox = f.x, oy = f.y, tx = (W / 2 - f.x) * k, ty = (H * .7 - f.y) * k; h.style.transformOrigin = `${ox}px ${oy}px`; h.style.transform = z > 1 ? `translate(${tx}px, ${ty}px) scale(${z})` : ''; document.querySelector('#t3deg').style.opacity = z > 1.02 ? 0 : ''; t.angle = a; t.draw(); }; }""")
     shot = lambda f, a, z: (page.evaluate('([a, z]) => __set(a, z)', [a, z]), page.wait_for_timeout(16), page.screenshot(path=f, clip=box, type='jpeg', quality=96))
     if MODE == 'stills':
         for a, z in ((0, 1), (35, 1), (90, 1), (180, 1), (30, 2.8), (0, 2.8), (90, 2.8), (200, 2.8)): shot(f'/tmp/film/s-{a}-{z}.jpg', a, z)
@@ -48,9 +48,10 @@ with sync_playwright() as p:
         TL = [(0, 1)] * 22 + [(180 * ease(i / 78), 1) for i in range(1, 79)] + [(180, 1)] * 24 + [(180 + 180 * ease(i / 78), 1) for i in range(1, 79)] + [(360, 1)] * 8
         TL += [(30 * ease(i / 36), 1 + 1.8 * ease(i / 36)) for i in range(1, 37)] + [(30, 2.8)] * 18 + [(30 + 360 * ease(i / 165) , 2.8) for i in range(1, 166)] + [(390, 2.8)] * 26
         done, L = {}, []
+        if 'again' in sys.argv: done = {(round(a, 2) % 360, round(z, 3)): f for f, a, z in json.load(open(f'{OUT}/list.json')) if z == 1}
         for a, z in TL:
             k = (round(a, 2) % 360, round(z, 3))
-            if k not in done: f = f'{OUT}/{len(done):04d}.jpg'; shot(f, k[0], k[1]); done[k] = f
+            if k not in done: f = f'{OUT}/{"z" if z > 1 else ""}{len(done):04d}.jpg'; shot(f, k[0], k[1]); done[k] = f
             L.append([done[k], a, z])
         json.dump(L, open(f'{OUT}/list.json', 'w')); print(len(L), 'frames', len(done), 'pictures')
     print([e for e in errs if '404' not in e and 'GPU stall' not in e] or 'no errors'); br.close()
