@@ -87,7 +87,8 @@ export function quarter(c, q) {
 /* ---------- free background removal ----------
  * Works on this phone, offline, no AI needed. Best on a plain background (a bed sheet, the floor, a wall):
  * the colour of the edges is taken as background, and everything joined to the edges with that colour is removed. */
-export function autoCutout(src) {
+/* small: shoes and accessories may fill only a little of the photo; for clothes, a small rest means the cut went wrong */
+export function autoCutout(src, { small } = {}) {
   const W = src.width, H = src.height;
   const k = Math.min(1, 420 / Math.max(W, H));
   const w = Math.max(8, Math.round(W * k)), h = Math.max(8, Math.round(H * k));
@@ -186,11 +187,23 @@ export function autoCutout(src) {
     er[i] = (x > 0 && !fg[i - 1]) || (x < w - 1 && !fg[i + 1]) || (y > 0 && !fg[i - w]) || (y < h - 1 && !fg[i + w]) ? 0 : 1;
   }
   const cover = area / N, touch = edgeTouch / edgeN;
-  const ok = cl.length > 0 && cover > .07 && cover < .9 && touch < .35 && spread < 9 && big > area * .7;
+  const ok = cl.length > 0 && cover > (small ? .012 : .07) && cover < .9 && touch < .35 && spread < 9 && (big > area * .7 || twins(fg, lab2, sizes, area, w));
   if (!ok) return { canvas: src, ok, cover, touch, spread, rough: best.rough, torn };
   const al = new Float32Array(N);
   for (let i = 0; i < N; i++) al[i] = er[i] ? 255 : fg[i] ? 120 : 0;
   return { canvas: trimAlpha(matte(src, fg, bl(al), w, h, px, cl.map(c => c.c))), ok, cover, touch, spread, rough: best.rough, torn };
+}
+/* two pieces that look like each other, straight or in a mirror, and make up the whole cut-out: a pair of shoes with a gap between them */
+function twins(fg, ids, sizes, area, w) {
+  const [a, b] = sizes.map((n, i) => [n, i]).sort((p, q) => q[0] - p[0]); if (!b || b[0] < a[0] * .62 || a[0] + b[0] < area * .93) return false;
+  const G = 24, shape = id => {
+    let x0 = 1e9, y0 = 1e9, x1 = 0, y1 = 0; for (let i = 0; i < fg.length; i++) if (fg[i] && ids[i] === id) { const x = i % w, y = (i / w) | 0; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    const W = x1 - x0 + 1, H = y1 - y0 + 1, g = new Uint8Array(G * G); for (let v = 0; v < G; v++) for (let u = 0; u < G; u++) { const i = (y0 + Math.floor((v + .5) * H / G)) * w + x0 + Math.floor((u + .5) * W / G); g[v * G + u] = fg[i] && ids[i] === id ? 1 : 0; }
+    return { W, H, g };
+  }, A = shape(a[1]), B = shape(b[1]);
+  if (Math.max(A.W / B.W, B.W / A.W) > 1.35 || Math.max(A.H / B.H, B.H / A.H) > 1.35) return false;
+  let same = 0, turned = 0, n = 0; for (let v = 0; v < G; v++) for (let u = 0; u < G; u++) { const p = A.g[v * G + u]; n += p + B.g[v * G + u]; same += p & B.g[v * G + u]; turned += p & B.g[v * G + G - 1 - u]; }
+  const both = Math.max(same, turned); return both / Math.max(1, n - both) > .72;
 }
 /* The edge of the cut-out at full size. In a thin band around it, each pixel is a mix of cloth and background: how much is cloth comes
  * from the colours just inside and just outside, and the pixel gets the cloth's own colour, so no pale rim of the bed is left. */

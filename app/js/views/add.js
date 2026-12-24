@@ -22,7 +22,7 @@ ACT.add = () => {
     <button class="mrow press" data-act="pasteAdd"><span class="mi">${ic('paste', 22, 2)}</span><span><b>Paste a cut-out</b><small>iPhone: touch and hold the clothes in Photos › Copy</small></span></button>
     <button class="mrow press" data-act="buyCheck"><span class="mi hot">${ic('bag', 22, 2)}</span><span><b>Check before you buy</b><small>Photo in the shop: does it go with your clothes?</small></span></button>
   </div>
-  <div class="tipbox"><span class="ti">${ic('bulb', 18, 2)}</span><div><b>Tip</b><p>${ai ? `Your AI (${esc(by(activeAI({ vision: true }) || S.settings.ai.order[0]))}) names each piece and its colour. ` : 'Connect a free AI in Profile and it names each piece for you. '}For the cleanest cut-out, lay clothes flat on a plain bed or floor in daylight. The back is optional: the 360° try-on shows it.</p></div></div>`, { kind: 'addmenu' });
+  <div class="tipbox"><span class="ti">${ic('bulb', 18, 2)}</span><div><b>Tip</b><p>${ai ? `Your AI (${esc(by(activeAI({ vision: true }) || S.settings.ai.order[0]))}) names each piece and its colour. ` : 'Connect a free AI in Profile and it names each piece for you. '}For the cleanest cut-out, lay clothes flat on a plain bed or floor in daylight. Shoes: one shoe, from the side. The back is optional: the 360° try-on shows it.</p></div></div>`, { kind: 'addmenu' });
 };
 const closeTop = () => { const t = topSheet(); if (t) t.close(); };
 ACT.camAdd = async () => { closeTop(); const r = await camera({ mode: 'add' }); if (r) process(r.canvases, r.multi, { back: r.back, cam: !r.lib }); };
@@ -77,7 +77,7 @@ async function pasteImage() {
 /* ---------- camera in the app ----------
  * Adding (mode 'add'): two buttons, Front and Back. After the front it moves to the back by itself; "Front only" skips it.
  * Modes 'front' and 'back' take one side again, 'buy' is the shop check. */
-export function camera({ mode, onFallback }) {
+export function camera({ mode, onFallback, shoe }) {
   return new Promise(async res => {
     const add = mode === 'add';
     let multi = false, stream = null, facing = 'environment', closed = false, busy = false, side = 'front';
@@ -87,7 +87,7 @@ export function camera({ mode, onFallback }) {
     el.innerHTML = `<video playsinline muted autoplay></video><img class="still hide" alt="">
       <div class="guide"></div><div class="flash"></div>
       <div class="top"><button data-c="close" aria-label="Close">${ic('x', 20, 2.4)}</button>
-        ${add ? `<div class="mode"><button class="on" data-c="one">One piece</button><button data-c="multi">A few pieces</button></div>` : `<div class="mode"><button class="on" style="pointer-events:none">${mode === 'back' ? 'Back of the piece' : mode === 'front' ? 'Front of the piece' : 'Check before you buy'}</button></div>`}
+        ${add ? `<div class="mode"><button class="on" data-c="one">One piece</button><button data-c="multi">A few pieces</button></div>` : `<div class="mode"><button class="on" style="pointer-events:none">${shoe ? 'Other side of the shoe' : mode === 'back' ? 'Back of the piece' : mode === 'front' ? 'Front of the piece' : 'Check before you buy'}</button></div>`}
         <button data-c="flip" aria-label="Switch camera">${ic('flip', 19, 2.2)}</button></div>
       ${add ? `<div class="turnit" aria-hidden="true"><span>${glyph({ type: 'top', sub: 'tee', color: 'white' }, 74)}</span><b>Now turn it over</b></div>` : ''}
       <div class="hint" aria-live="polite"></div>
@@ -99,11 +99,12 @@ export function camera({ mode, onFallback }) {
       const back = side === 'back', again = !!got[side];
       $('.guide', el).classList.toggle('multi', multi);
       $('.hint', el).textContent = mode === 'buy' ? 'Fill the frame with the piece you’re thinking of buying'
+        : shoe ? 'The same shoe, from its other side'
         : mode === 'back' ? 'Turn the piece over and fill the frame with its back'
         : mode === 'front' ? 'Fill the frame with the front of the piece'
         : again ? `Take the ${back ? 'back' : 'front'} again`
         : multi ? (back ? 'Turn each piece over where it is, then take the photo' : 'Lay up to 4 pieces apart from each other')
-        : back ? 'Turn it over and take the back' : 'The front first, on a plain background';
+        : back ? 'Turn it over and take the back' : 'The front first, on a plain background. Shoes: one shoe, from the side';
       if (!add) return;
       for (const s of ['front', 'back']) {
         const b = $(`.slot[data-c="${s}"]`, el);
@@ -214,7 +215,7 @@ function pickFilesCapture() {
 }
 
 /* ---------- from photos to pieces ---------- */
-const validColor = c => COLOR[c] ? c : null;
+const validColor = c => COLOR[c] ? c : null, isSmall = t => !!t && (t.type === 'shoes' || t.type === 'accessory');
 function clean(t, fallbackColor) {
   const type = TYPE[t.type] ? t.type : 'top';
   const subs = TYPE[type].subs;
@@ -279,10 +280,10 @@ async function process(photos, multi, opt = {}) {
         const second = /2/.test(String(t.photo ?? ''));
         if (second && j.told) continue;                                   // only seen from the back
         const fc = second ? cb : cf, bc = second ? cf : cb;
-        const f = makeSide(fc, t.box_2d), back = Array.isArray(t.back_box_2d) && t.back_box_2d.length === 4;
+        const f = makeSide(fc, t.box_2d, undefined, isSmall(t)), back = Array.isArray(t.back_box_2d) && t.back_box_2d.length === 4;
         if (back) { used.add(bc); if (!j.told) info.paired++; }
         used.add(fc);
-        add(f, back ? makeBack(bc, f, t.back_box_2d) : null, named(t, f), back ? null : second ? j.b : j.f);
+        add(f, back ? makeBack(bc, f, t.back_box_2d, null, isSmall(t)) : null, named(t, f), back ? null : second ? j.b : j.f);
         await sleep(0);
       }
       if (used.size) {                                                    // a photo the AI said nothing about is looked at on its own
@@ -303,8 +304,8 @@ async function process(photos, multi, opt = {}) {
       await sleep(20);
       if (found.length) {
         for (const t of found.slice(0, multi && !alpha ? 4 : 1)) {
-          const f = makeSide(pic, alpha ? null : t.box_2d);
-          add(f, cb ? makeBack(cb, f, null, t.box_2d) : null, named(t, f), cb ? null : j.f);
+          const f = makeSide(pic, alpha ? null : t.box_2d, undefined, isSmall(t));
+          add(f, cb ? makeBack(cb, f, null, t.box_2d, isSmall(t)) : null, named(t, f), cb ? null : j.f);
         }
       } else {
         const f = makeSide(pic);
@@ -370,7 +371,7 @@ function review(s, pieces, info) {
     if (!t.dataset || t.dataset.i === undefined) return;
     const p = s.rv.pieces[+t.dataset.i];
     if (!p) return;
-    if (t.dataset.rv === 'type') { p.type = t.value; p.sub = TYPE[p.type].subs[0]; Object.assign(p, guessFor(p.type, p.sub)); p.needsType = false; redraw(s); }
+    if (t.dataset.rv === 'type') { p.type = t.value; p.sub = TYPE[p.type].subs[0]; Object.assign(p, guessFor(p.type, p.sub)); p.needsType = false; redraw(s); smallCut(s, p); }
     else if (t.dataset.rv === 'sub') { p.sub = t.value; Object.assign(p, guessFor(p.type, p.sub)); p.needsType = false; }
     else if (t.dataset.rv === 'color') { p.color = t.value; redraw(s); }
   });
@@ -378,12 +379,21 @@ function review(s, pieces, info) {
   const prevClose = s.onClose;
   s.onClose = () => { for (const p of s.rv.pieces) for (const d of [p, p.b]) if (d && d.url) URL.revokeObjectURL(d.url); prevClose && prevClose(); };
 }
+/* now it's known to be shoes or an accessory: something small in the photo can be cut out after all */
+async function smallCut(s, p) {
+  if (!isSmall(p) || p.cut || p.canCut || !p.photo) return;
+  await sleep(30);
+  const d = makeSide(p.photo, null, undefined, true); if (!d.cut || !s.alive || p.cut) return;
+  const b = p.b && !p.b.cut && p.b.photo ? makeBack(p.b.photo, d, null, null, true) : null;
+  Object.assign(p, d); p.color = mainColor(p.canvas, false).key; p.url = await previewURL(p); if (b && b.cut) { Object.assign(p.b, b); p.b.url = await previewURL(p.b); }
+  if (s.alive) redraw(s);
+}
 function redraw(s) { const y = s.el.scrollTop; s.el.innerHTML = '<div class="grab"></div>' + reviewHTML(s.rv); s.el.scrollTop = y; }
 const rvSheet = () => { const t = topSheet(); return t && t.rv ? t : null; };
 async function flipBg(d) {
   if (!d.canCut) return;
   if (d.cut) { d.cutCanvas = d.canvas; d.canvas = d.photo; d.cut = false; }
-  else { d.canvas = d.cutCanvas || autoCutout(d.photo).canvas; d.cut = true; }
+  else { d.canvas = d.cutCanvas || autoCutout(d.photo, { small: true }).canvas; d.cut = true; }
   d.url = await previewURL(d);
 }
 ACT.rvBg = async el => {
@@ -399,7 +409,7 @@ async function setSide(s, p, side, c) {
   if (!s.alive) return;
   toast('Removing the background…');
   await sleep(40);
-  const d = side === 'back' ? makeBack(c, p) : makeSide(c);
+  const d = side === 'back' ? makeBack(c, p, null, null, isSmall(p)) : makeSide(c, null, undefined, isSmall(p));
   d.url = await previewURL(d);
   const old = side === 'back' ? p.b : p;
   if (old && old.url) URL.revokeObjectURL(old.url);

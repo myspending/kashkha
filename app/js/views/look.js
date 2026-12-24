@@ -162,7 +162,12 @@ async function mount3d(t) {
     deg.textContent = a + '°';
     const f = T.project(FIG.CX, 597), rx = 110, ry = 24;
     pod.style.cssText = `left:${f.x - rx}px;top:${f.y - ry + 3}px;width:${rx * 2}px;height:${ry * 2 + 14}px`;
-    let h = `<i class="side"></i><i class="top"></i><i class="ring"></i><i class="sh"></i>`;
+    let h = `<i class="side"></i><i class="top"></i><i class="ring"></i>${r.layout.feet ? '' : '<i class="sh"></i>'}`;
+    // a soft shadow under each shoe
+    if (r.layout.feet) for (const s of [-1, 1]) for (const z of [-14, 8, 30, 52]) {
+      const p = T.project(FIG.CX + s * 27 + s * z * .12, 597, z, st.angle, 4), w = 37 * p.s, hh = w * .33;
+      h += `<i class="fs" style="left:${p.x - f.x + rx - w}px;top:${p.y - f.y + ry - 3 - hh}px;width:${w * 2}px;height:${hh * 2}px"></i>`;
+    }
     for (let i = 0; i < 24; i++) {
       const q = (i * 15 + st.angle) * Math.PI / 180, z = Math.cos(q);
       if (z > .05) h += `<i class="dot" style="left:${rx + Math.sin(q) * (rx - 10)}px;top:${ry + z * (ry - 5)}px;opacity:${.3 + .7 * z}"></i>`;

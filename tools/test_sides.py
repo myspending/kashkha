@@ -226,7 +226,7 @@ with sync_playwright() as p:
       const I = st.S.items, mine = I.find(i => i.name === 'Olive overshirt' && i.back), top = I.find(i => i.sample === 'tee-white'), bottom = I.find(i => i.name === 'Light jeans' && i.back), shoes = I.find(i => i.sample === 'sneakers-white');
       const src = async it => ({ src: st.imgOf(it), cut: ui.isCut(it), sub: it.sub, name: it.name, back: it.back ? await st.blobURL(it.back) : '', backCut: !!it.backCut });
       const s = await t.buildScene({ outer: await src(mine), top: await src(top), bottom: await src(bottom), shoes: await src(shoes) }, { body: true }); return s.info; }""")
-    ok('360° try-on uses the real backs: guessed only ' + str(r['guessed']), 'Olive overshirt' not in r['guessed'] and 'Light jeans' not in r['guessed'] and len(r['guessed']) == 2)
+    ok('360° try-on uses the real backs: guessed only ' + str(r['guessed']), 'Olive overshirt' not in r['guessed'] and 'Light jeans' not in r['guessed'] and len(r['guessed']) == 1)
     # everything is in a backup, and deleting a piece deletes both photos
     k = page.evaluate("""async () => { const st = await import('./js/store.js'); const d = JSON.parse(await st.exportAll()); const ids = new Set(d.blobs.map(b => b.id)); const its = d.items.filter(i => i.back);
       const all = its.length > 0 && its.every(i => ids.has(i.back) && ids.has(i.img)); const it = st.S.items.find(i => i.back), b = it.back; await st.deleteItem(it.id); return { all, gone: !(await st.getBlob(b)) }; }""")

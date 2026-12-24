@@ -81,17 +81,17 @@ export function turnsToMatch(front, back) {
 
 /* ---------- one side of a piece: { canvas, photo, cut, canCut } ---------- */
 const isBox = b => Array.isArray(b) && b.length === 4;
-export function makeSide(c, box, pad = .06) {
+export function makeSide(c, box, pad = .06, small = false) {
   if (hasAlpha(c)) return { canvas: trimAlpha(isBox(box) ? cropBox(c, box, pad) : c), photo: null, cut: true, canCut: false };
-  const crop = isBox(box) ? cropBox(c, box, pad) : c, r = autoCutout(crop);
+  const crop = isBox(box) ? cropBox(c, box, pad) : c, r = autoCutout(crop, { small });
   // no bigger than what's saved: a dozen pieces with both sides must fit in an iPhone's picture memory
   return { canvas: fit(r.ok ? r.canvas : crop, 1000), photo: fit(crop, 1100), cut: r.ok, canCut: r.ok };
 }
 /* the back, cut out and the same way up as the front. box: where the AI saw it; like: where the front was in its photo */
-export function makeBack(c, front, box, like) {
-  let d = makeSide(c, box);
-  if (!d.cut && isBox(box)) { const f = makeSide(c); if (f.cut) d = f; }
-  if (!d.cut && isBox(like)) { const f = makeSide(c, [like[0], 1000 - like[3], like[2], 1000 - like[1]], .14); if (f.cut) d = f; }
+export function makeBack(c, front, box, like, small) {
+  let d = makeSide(c, box, undefined, small);
+  if (!d.cut && isBox(box)) { const f = makeSide(c, null, undefined, small); if (f.cut) d = f; }
+  if (!d.cut && isBox(like)) { const f = makeSide(c, [like[0], 1000 - like[3], like[2], 1000 - like[1]], .14, small); if (f.cut) d = f; }
   if (front && front.cut && d.cut) {
     const q = turnsToMatch(describe(front.canvas), describe(d.canvas));
     if (q) { d.canvas = quarter(d.canvas, q); if (d.photo) d.photo = quarter(d.photo, q); }

@@ -89,6 +89,12 @@ with sync_playwright() as p:
             page.locator('[data-act="itemBackDel"]').click(); page.wait_for_timeout(1200)
             has = page.evaluate("import('./js/store.js').then(s => s.S.items.filter(i => i.back).length)")
             check(has == 0, 'Remove takes the back photo away')
+            # shoes are worn: one on each foot, standing on the floor, toes forward
+            r = page.evaluate("""async () => { const st = await import('./js/store.js'), t = await import('./js/tryon3d.js'), ui = await import('./js/ui.js'), out = [];
+              for (const n of ['sneakers-white', 'shoes-black', 'loafers-brown']) { const it = st.S.items.find(i => i.sample === n), s = await t.buildScene({ shoes: { src: st.imgOf(it), cut: ui.isCut(it), sub: it.sub, name: it.name } }, { body: true });
+                const f = { n: 0, l: 0, r: 0, z0: 1e9, z1: -1e9, y1: -1e9, bad: 0 }; for (const m of s.meshes.filter(m => m.key === 'shoes')) for (let i = 0; i < m.V.length; i += 8) { const [x, y, z] = m.V.subarray(i, i + 3); f.n++; if (![x, y, z].every(Number.isFinite)) f.bad++; if (x < 186) f.l++; else f.r++; f.z0 = Math.min(f.z0, z); f.z1 = Math.max(f.z1, z); f.y1 = Math.max(f.y1, y); }
+                out.push([n, f, !!s.layout.feet]); } return out; }""")
+            for n, f, worn in r: check(worn and f['n'] > 500 and not f['bad'] and abs(f['l'] - f['r']) < f['n'] * .02 and f['z1'] > 50 and -45 < f['z0'] < -8 and 594 < f['y1'] < 600, f'{n}: a shoe on each foot, toes forward ({f["z0"]:.0f} to {f["z1"]:.0f}, floor {f["y1"]:.0f})')
         bad = [e for e in errs if '404' not in e and '429' not in e and 'GPU stall' not in e and 'WebGL' not in e]
         check(not bad, f'{theme}: no errors' + ('' if not bad else ': ' + '; '.join(bad[:3])))
         br.close()

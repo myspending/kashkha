@@ -8,7 +8,11 @@ def g(name, bg='sheet', sub=None, back=True): return dict(src=f'{P}{name}-{bg}-f
 SH = dict(src=SM + 'sneakers-white.webp', cut=True, sub='sneakers', name='sneakers')
 if not os.path.exists('/home/claude' + SH['src']): SH = None
 def sm(n, sub): return dict(src=SM + n + '.webp', cut=True, sub=sub, name=n)
+def sh(n, sub): return dict(src=f'/pairtest/z/{n}.jpg', sub=sub, name=n)
+def wear(n, sub, b='shorts-black'): return dict(top=g('tee-white', 'wood'), bottom=g(b), shoes=sh(n, sub))
 OUTFITS = {
+  'k-topup': wear('sh-top-up', 'sneakers'), 'k-topdown': wear('sh-top-down', 'sneakers'), 'k-one': wear('sh-one-top', 'sneakers'), 'k-high': wear('sh-hightop', 'sneakers'), 'k-left': wear('sh-hightop-left', 'sneakers'), 'k-boot': wear('sh-boot', 'boots'), 'k-slide': wear('sh-slide', 'slides'),
+  'j-topup': wear('sh-top-up', 'sneakers', 'jeans-light'), 'j-topdown': wear('sh-top-down', 'sneakers', 'jeans-light'), 'j-one': wear('sh-one-top', 'sneakers', 'jeans-light'), 'j-high': wear('sh-hightop', 'sneakers', 'jeans-light'), 'j-boot': wear('sh-boot', 'boots', 'jeans-light'), 'j-slide': wear('sh-slide', 'slides', 'jeans-light'),
   'tee': dict(top=g('tee-navy-backprint'), bottom=g('chinos-beige', 'wood'), shoes=SH),
   'polo': dict(top=g('polo-navy'), bottom=g('jeans-light'), shoes=SH),
   'jacket': dict(outer=g('jacket-denim'), top=g('tee-white', 'wood'), bottom=g('trousers-charcoal'), shoes=SH),
@@ -25,6 +29,8 @@ OUTFITS = {
   's5': dict(outer=sm('overshirt-olive', 'overshirt'), top=sm('tee-black', 'tee'), bottom=sm('shorts-black', 'shorts'), shoes=sm('sneakers-white', 'sneakers')),
   's6': dict(top=sm('shirt-lightblue', 'shirt'), bottom=sm('chinos-beige', 'chinos'), shoes=sm('loafers-brown', 'loafers')),
   'demo': dict(top=dict(src='/pairtest/s/demo-tee-front.jpg', back='/pairtest/s/demo-tee-back.jpg', sub='tee', name='demo-tee'), bottom=dict(src='/pairtest/s/demo-trousers-front.jpg', back='/pairtest/s/demo-trousers-back.jpg', sub='trousers', name='demo-trousers'), shoes=SH),
+  'demo3': dict(top=dict(src='/pairtest/s/demo-tee-front.jpg', back='/pairtest/s/demo-tee-back.jpg', sub='tee', name='demo-tee'), bottom=dict(src='/pairtest/s/demo-trousers-front.jpg', back='/pairtest/s/demo-trousers-back.jpg', sub='trousers', name='demo-trousers'), shoes=dict(src='/pairtest/s/demo-shoe-front.jpg', sub='sneakers', name='demo-shoe')),
+  'demo4': dict(top=g('tee-white', 'wood'), bottom=g('shorts-black'), shoes=dict(src='/pairtest/s/demo-shoe-front.jpg', sub='sneakers', name='demo-shoe')),
   'stripes': dict(top=g('zz-breton', back=False), bottom=g('shorts-black'), shoes=SH), 'vshirt': dict(top=g('zz-vshirt', 'carpet', back=False), bottom=g('trousers-charcoal'), shoes=SH),
   'tank': dict(top=dict(src='/pairtest/z/zy-tank.jpg', sub='tee', name='tank'), bottom=g('jeans-dark', 'wood'), shoes=SH),
   'hoodie': dict(top=dict(src='/pairtest/z/zy-hoodie.jpg', sub='hoodie', name='hoodie'), bottom=g('jeans-dark', 'wood'), shoes=SH),
@@ -34,7 +40,7 @@ OUTFITS = {
   'half': dict(top=dict(src='/pairtest/z/zy-half.jpg', sub='tee', name='half'), bottom=g('jeans-dark', 'wood'), shoes=SH),
   'topless': dict(bottom=g('jeans-light'), shoes=SH),
 }
-names = [a for a in sys.argv[1:] if a in OUTFITS] or list(OUTFITS)
+names = [a for a in sys.argv[1:] if a in OUTFITS] or [k for k in OUTFITS if k[1] != '-']
 ang = [int(a[1:]) for a in sys.argv[1:] if a.startswith('@')] or [0, 40, 90, 180, 220]
 body = '-ghost' not in sys.argv; dark = '-light' not in sys.argv
 size = next((int(a[2:]) for a in sys.argv[1:] if a.startswith('-h')), 620); out = next((a[2:] for a in sys.argv[1:] if a.startswith('-o')), '/tmp/film/bench.png')
