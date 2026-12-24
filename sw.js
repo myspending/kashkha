@@ -1,5 +1,5 @@
 /* Kashkha · works offline. Made by tools/release.py: don't edit the list by hand. */
-const VERSION = '1.0.13';
+const VERSION = '1.0.14';
 const RELEASED = '2026-12-24';
 const NOTES = 'The 3D try-on, redone: sleeves hang down, arms stand beside the body and shoulders slope, like clothes on a person|Your front and back photos now meet at the sides without a seam|Cleaner cut-outs: the gap between trouser legs, and striped clothes';
 const CACHE = 'kashkha-' + VERSION;
