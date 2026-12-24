@@ -154,6 +154,16 @@ export function autoCutout(src) {
     };
     for (let d = 0; d < reach && edge.length; d++) { const next = []; for (const i of edge) for (const j of sides4(i)) if (j >= 0 && !bg[j] && (shade(j) || (d < 5 && mostly(j)))) { bg[j] = 1; next.push(j); } edge = next; }
   }
+  // striped clothes on a bed of the same colour as one of the stripes come out in shreds: join the shreds back into one piece
+  const ragged = on => { let r = 0, n = 0; for (let i = 0; i < N; i++) { if (on[i]) n++; if (i % w < w - 1 && on[i] !== on[i + 1]) r++; if (i < N - w && on[i] !== on[i + w]) r++; } return r / Math.sqrt(Math.max(1, n)); };
+  const grow = (on, r) => {
+    const a = new Uint8Array(N), b = new Uint8Array(N);
+    for (let y = 0; y < h; y++) for (let x = 0, last = -1e4; x < w + r; x++) { if (x < w && on[y * w + x]) last = x; if (x >= r && x - r < w && x - last <= 2 * r) a[y * w + x - r] = 1; }
+    for (let x = 0; x < w; x++) for (let y = 0, last = -1e4; y < h + r; y++) { if (y < h && a[y * w + x]) last = y; if (y >= r && y - r < h && y - last <= 2 * r) b[(y - r) * w + x] = 1; }
+    return b;
+  };
+  const cut = bg.map(v => 1 - v), torn = ragged(cut);
+  if (torn > 10) { const whole = grow(grow(cut, 6).map(v => 1 - v), 6).map(v => 1 - v); if (ragged(whole) < torn * .6) for (let i = 0; i < N; i++) if (whole[i]) bg[i] = 0; }
   // keep the main piece (and pieces nearly as big), drop crumbs
   const lab2 = new Int32Array(N).fill(-1), sizes = [];
   for (let i = 0; i < N; i++) if (!bg[i] && lab2[i] < 0) {
@@ -177,14 +187,14 @@ export function autoCutout(src) {
   }
   const cover = area / N, touch = edgeTouch / edgeN;
   const ok = cl.length > 0 && cover > .07 && cover < .9 && touch < .35 && spread < 9 && big > area * .7;
-  if (!ok) return { canvas: src, ok, cover, touch, spread, rough: best.rough };
+  if (!ok) return { canvas: src, ok, cover, touch, spread, rough: best.rough, torn };
   const al = new Float32Array(N);
   for (let i = 0; i < N; i++) al[i] = er[i] ? 255 : fg[i] ? 120 : 0;
-  return { canvas: trimAlpha(matte(src, fg, bl(al), w, h, px)), ok, cover, touch, spread, rough: best.rough };
+  return { canvas: trimAlpha(matte(src, fg, bl(al), w, h, px, cl.map(c => c.c))), ok, cover, touch, spread, rough: best.rough, torn };
 }
 /* The edge of the cut-out at full size. In a thin band around it, each pixel is a mix of cloth and background: how much is cloth comes
  * from the colours just inside and just outside, and the pixel gets the cloth's own colour, so no pale rim of the bed is left. */
-function matte(src, fg, soft, w, h, px) {
+function matte(src, fg, soft, w, h, px, beds) {
   const N = w * h, D = 3, depth = new Uint8Array(N);                // how far inside (cloth) or outside (background): 1, 2, 3 = deep
   const near = (i, f) => { const x = i % w, y = (i / w) | 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const a = x + dx, b = y + dy; if ((dx || dy) && a >= 0 && b >= 0 && a < w && b < h) f(b * w + a); } };
   const ring = [];
@@ -240,8 +250,51 @@ function matte(src, fg, soft, w, h, px) {
     C[i] = C[i] * own + F[i] * (1 - own); C[i + 1] = C[i + 1] * own + F[i + 1] * (1 - own); C[i + 2] = C[i + 2] * own + F[i + 2] * (1 - own);
     C[i + 3] = Math.round(v * 255);
   }
+  openGaps(C, W, H, beds);
   ox.putImageData(im, 0, 0);
   return out;
+}
+/* The gap between two trouser legs, or between a sleeve and the body, gets so narrow at its top that a strip of the bed is left in it.
+ * From the top of every such gap, follow the strip up row by row, only while it is narrow, has the bed's colour (or its shadow) and is
+ * clearly unlike the cloth on both sides. The wide part is taken out, the last thin part gets the colour of the cloth beside it. */
+function openGaps(C, W, H, beds) {
+  const at = (x, y) => (y * W + x) * 4, D = (p, q) => Math.hypot((p[0] - q[0]) * .8, p[1] - q[1], p[2] - q[2]);
+  const cloth = (x, y) => { let r = 0, g = 0, b = 0, n = 0; for (let d = -1; d <= 1; d++) for (let e = -1; e <= 1; e++) { const X = x + d, Y = y + e; if (X < 0 || Y < 0 || X >= W || Y >= H) continue; const i = at(X, Y); if (C[i + 3] > 200) { r += C[i]; g += C[i + 1]; b += C[i + 2]; n++; } } return n ? [r / n, g / n, b / n] : null; };
+  const bed = (x, y, z) => {
+    const i = at(x, y); if (C[i + 3] < 110) return true;
+    const q = lab(C[i], C[i + 1], C[i + 2]), far = D(q, z);
+    return far > 13 && beds.some(c => { const k = Math.min(1, q[0] / Math.max(1, c[0])), d = k > .58 ? Math.min(D(q, c), Math.hypot(q[1] - c[1] * k, q[2] - c[2] * k) + (1 - k) * 10) : D(q, c); return d < 11 && d < far * .6; });
+  };
+  let below = [];
+  const tops = [];
+  for (let y = H - 1; y >= 0; y--) {
+    const gaps = []; let s = -1, first = false;                      // see-through runs with cloth on both sides
+    for (let x = 0, i = at(0, y) + 3; x < W; x++, i += 4) { if (C[i] >= 110) { if (first && s >= 0) gaps.push({ s, e: x, age: 1, was: [[s, x]] }); first = true; s = -1; } else if (s < 0) s = x; }
+    for (const g of gaps) for (const p of below) if (p.s < g.e + 1 && p.e > g.s - 1) { if (p.age >= g.age) { g.age = p.age + 1; g.was = p.was.slice(-13).concat([[g.s, g.e]]); } p.up = true; }
+    // its top is rounded off: how wide it is a little lower down says how wide the strip above can be
+    for (const p of below) if (!p.up && p.age > H * .02) { const q = p.was[0]; tops.push({ y: y + p.was.length, s: q[0], e: q[1] }); }
+    below = gaps;
+  }
+  for (const t of tops) {
+    let { s, e } = t, cut = true, miss = 0;
+    const w0 = e - s; if (w0 > W * .06) continue;                     // a wide gap ends where it ends
+    for (let y = t.y - 1, n = 0; y > 0 && n < H * .34; y--, n++) {
+      const L = cloth(s - 7, y), R = cloth(e + 6, y); if (!L || !R) break;
+      const l = lab(...L), r = lab(...R); if (D(l, r) > 22) break;
+      const z = [0, 1, 2].map(c => (l[c] + r[c]) / 2);
+      let a = -1, b = -1;
+      for (let x = Math.max(1, s - 1); x < Math.min(W - 1, e + 1); x++) if (bed(x, y, z)) { if (a < 0) a = x; b = x + 1; } else if (b - a > 1) break; else a = b = -1;
+      if (a < 0 || b - a < 2 || b - a > Math.min(e - s + 1, w0 + 1)) { if (++miss > 3) break; continue; }
+      miss = 0; s = a; e = b;
+      if (b - a < Math.max(3, w0 * .5)) cut = false;
+      for (let x = a - 1; x <= b; x++) {
+        const i = at(x, y), k = (x - a + 1) / (b - a + 1);
+        if (cut && x >= a && x < b) { C[i + 3] = 0; continue; }
+        for (let c = 0; c < 3; c++) C[i + c] = L[c] * (1 - k) + R[c] * k;
+        if (cut) C[i + 3] = Math.min(C[i + 3], 130);
+      }
+    }
+  }
 }
 export function lab(r, g, b) {
   const f = v => { v /= 255; return v > .04045 ? ((v + .055) / 1.055) ** 2.4 : v / 12.92; };
