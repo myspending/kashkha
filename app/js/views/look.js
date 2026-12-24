@@ -4,7 +4,7 @@ import { S, saveLook, deleteLook, savedLook, logWear, unlogWear, wornOn, putBlob
 import { fromIds, rescore, context, why, lookName, piecesOf, OCC } from '../engine.js';
 import { bento, isCut, theme } from '../ui.js';
 import { lookBoard, loadImage, toCanvas, fit, toBlob, canvasOf } from '../images.js';
-import { buildScene, makeTurn, dragTurn } from '../tryon3d.js';
+import { buildScene, makeTurn, dragTurn, FIG } from '../tryon3d.js';
 import { pickFiles } from './add.js';
 import { app } from '../app.js';
 import { T, resetToday } from './today.js';
@@ -160,7 +160,7 @@ async function mount3d(t) {
     T.draw(st.angle, 4);
     const a = ((Math.round(st.angle) % 360) + 360) % 360;
     deg.textContent = a + '°';
-    const f = T.project(150, 597), rx = 110, ry = 24;
+    const f = T.project(FIG.CX, 597), rx = 110, ry = 24;
     pod.style.cssText = `left:${f.x - rx}px;top:${f.y - ry + 3}px;width:${rx * 2}px;height:${ry * 2 + 14}px`;
     let h = `<i class="side"></i><i class="top"></i><i class="ring"></i><i class="sh"></i>`;
     for (let i = 0; i < 24; i++) {

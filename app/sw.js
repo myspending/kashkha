@@ -1,7 +1,7 @@
 /* Kashkha · works offline. Made by tools/release.py: don't edit the list by hand. */
-const VERSION = '1.0.12';
-const RELEASED = '2026-12-23';
-const NOTES = 'Front and back: the camera takes the front, then asks you to turn the piece over for the back (or tap Front only)|Choose from Photos: pick fronts and backs together, Kashkha pairs them for you|Cleaner cut-outs, and the 360° try-on shows your real backs';
+const VERSION = '1.0.13';
+const RELEASED = '2026-12-24';
+const NOTES = 'The 3D try-on, redone: sleeves hang down, arms stand beside the body and shoulders slope, like clothes on a person|Your front and back photos now meet at the sides without a seam|Cleaner cut-outs: the gap between trouser legs, and striped clothes';
 const CACHE = 'kashkha-' + VERSION;
 const FILES = [
   "./",
